@@ -486,3 +486,15 @@ h1 .re { color: var(--accent2); }
   .brk-host > span { display: none; }
   .brk-host button { padding: 5px 8px; font-size: .8rem; }
 }
+
+/* Free-Jazz-Knopf oben links */
+header { position: relative; }
+.jazz-btn { position: absolute; top: 0; left: 0; min-width: 0; padding: 6px 12px; font-size: .9rem; border-radius: 999px; }
+.jazz-btn.on { background: var(--accent2); color: #10131c; border-color: var(--accent2); animation: jazz-wipp 1.1s ease-in-out infinite; }
+@keyframes jazz-wipp { 50% { transform: rotate(-8deg); } }
+@media (prefers-reduced-motion: reduce) { .jazz-btn.on { animation: none; } }
+@media (max-width: 520px) { .jazz-btn .lbl { display: none; } .jazz-btn { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; font-size: 1.1rem; } }
+@media (max-width: 860px) {
+  body.ingame header .jazz-btn { position: static; flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: .95rem; }
+  body.ingame header .jazz-btn .lbl { display: none; }
+}

@@ -983,7 +983,7 @@ function arrangeMobile(game, entering) {
     const home = (el) => ({ el, parent: el.parentNode, next: el.nextSibling });
     homes = homes || [home($('chat-toggle')), home($('btn-mute')), home($('btn-afk')), home($('btn-quit'))];
     // Verlassen als ✕ ganz links vor dem Titel, Ton als Symbol links neben der Steuerungswahl
-    document.querySelector('header').prepend($('btn-quit'));
+    document.querySelector('header').prepend($('btn-quit'), $('btn-jazz'));
     tools.append($('btn-afk'), $('btn-mute'), pick, $('chat-toggle'));
     const host = S.role === 'host', q = $('btn-quit');
     q.title = host ? 'Zurück zur Lobby' : 'Raum verlassen'; q.setAttribute('aria-label', q.title);
@@ -1672,6 +1672,7 @@ const Sound = (() => {
   };
   return {
     init, play: (name) => fx[name] && fx[name](),
+    get ctx() { init(); return ac; },
     get muted() { return muted; },
     toggle() {
       muted = !muted; try { localStorage.setItem('ff-mute', muted ? '1' : '0'); } catch (e) {}
@@ -1688,6 +1689,147 @@ function updateMuteBtn() {
 }
 $('btn-mute').onclick = () => { Sound.toggle(); updateMuteBtn(); $('btn-mute').blur(); };
 updateMuteBtn();
+
+// ---------- Free Jazz ----------
+// Endlos improvisierte Hintergrundmusik, live mit der Web Audio API erzeugt (keine Dateien, keine Lizenzfragen):
+// frei laufender Bass, Becken und Besen mit schwankendem Tempo, ein Saxofon mit wilden Phrasen und Quietschern,
+// ab und zu Klavier-Cluster. Unabhängig vom Ton-Knopf, jeder hört nur bei sich selbst.
+const Jazz = (() => {
+  let ac = null, bus = null, timer = null, on = false, noise = null;
+  let next = 0, bpm = 170, beat = 0, bass = 55, sax = 330, phrase = 0, mood = 0.5;
+  try { on = localStorage.getItem('ff-jazz') === '1'; } catch (e) {}
+  const R = Math.random, pick = (a) => a[Math.floor(R() * a.length)];
+  const st = (f, n) => f * Math.pow(2, n / 12);
+  function out(node) { node.connect(bus); }
+  function noiseHit(t, type, freq, q, dur, vol) {
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noise; src.playbackRate.value = 0.8 + R() * 0.4;
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); out(g); src.start(t, R() * 0.5); src.stop(t + dur + 0.05);
+  }
+  function kick(t, vol) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.25);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    o.connect(g); out(g); o.start(t); o.stop(t + 0.4);
+  }
+  function pluck(t, f, dur, vol) {
+    const o = ac.createOscillator(), o2 = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2;
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(220, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp); o2.connect(lp); lp.connect(g); out(g);
+    o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  }
+  function key(t, f, dur, vol) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = f * (1 + (R() - 0.5) * 0.004);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); out(g); o.start(t); o.stop(t + dur + 0.05);
+  }
+  // Saxofon: zwei leicht verstimmte Sägezähne, Filter-Hüllkurve als „Anblasen“, Vibrato, Gleiten vom letzten Ton
+  function blow(t, from, to, dur, vol, wild) {
+    const a = ac.createOscillator(), b = ac.createOscillator(), lp = ac.createBiquadFilter(), bp = ac.createBiquadFilter(), g = ac.createGain();
+    const lfo = ac.createOscillator(), lg = ac.createGain();
+    a.type = 'sawtooth'; b.type = 'square'; b.detune.value = 7 + R() * 8;
+    for (const o of [a, b]) { o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + Math.min(0.06, dur * 0.4)); }
+    if (wild) for (const o of [a, b]) o.frequency.exponentialRampToValueAtTime(to * (R() < 0.5 ? 0.94 : 1.06), t + dur);
+    lfo.frequency.value = 4.5 + R() * 2.5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(to * (wild ? 0.03 : 0.012), t + dur);
+    lfo.connect(lg); lg.connect(a.frequency); lg.connect(b.frequency);
+    lp.type = 'lowpass'; lp.Q.value = 2; lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(wild ? 5200 : 2600, t + 0.05); lp.frequency.exponentialRampToValueAtTime(1300, t + dur);
+    bp.type = 'peaking'; bp.frequency.value = 1500; bp.gain.value = 6; bp.Q.value = 1.2;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.03); g.gain.setValueAtTime(vol * 0.8, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+    a.connect(lp); b.connect(lp); lp.connect(bp); bp.connect(g); out(g);
+    for (const o of [a, b, lfo]) { o.start(t); o.stop(t + dur + 0.1); }
+    if (R() < 0.5) noiseHit(t, 'bandpass', 2500, 1, 0.06, vol * 0.25); // Luft beim Ansatz
+  }
+  function saxPhrase(t, len) {
+    let at = t;
+    for (let i = 0; i < 24 && at < t + len; i++) {
+      const step = pick([1 / 3, 1 / 3, 1 / 2, 1 / 4, 2 / 3, 1]) * 60 / bpm;
+      const from = sax;
+      let n = pick([-1, 1, -2, 2, -3, 3, 4, -5, 6, -7, 11, -12, 1, -1]);
+      sax = st(sax, n);
+      if (sax < 180) sax = st(sax, 12); if (sax > 820) sax = st(sax, -12);
+      const wild = R() < 0.08 + mood * 0.1;
+      const f = wild ? sax * pick([2, 2.5, 3]) : sax;
+      blow(at, from, f, step * (0.7 + R() * 0.5), wild ? 0.07 : 0.09, wild);
+      at += step;
+      if (R() < 0.12) at += step; // Luft holen
+    }
+  }
+  function playBeat(t, len) {
+    // Becken: ding … di-ding, aber locker
+    if (R() < 0.9) noiseHit(t, 'highpass', 7000, 0.7, 0.35, 0.07 + R() * 0.03);
+    if (R() < 0.55) noiseHit(t + len * 0.66, 'highpass', 7500, 0.7, 0.2, 0.045);
+    if (R() < 0.3) noiseHit(t + len * pick([0, 0.33, 0.5, 0.66]), 'bandpass', 1800, 0.8, 0.14, 0.07); // Besen
+    if (R() < 0.08 + mood * 0.08) kick(t + len * pick([0, 0.5, 0.66]), 0.35);
+    if (R() < 0.025) noiseHit(t, 'highpass', 3500, 0.5, 1.6, 0.11); // Crash
+    // Bass: frei laufend, mal chromatisch, mal Sprünge
+    if (R() < 0.85) {
+      bass = st(bass, pick([1, -1, 2, -2, 3, -3, 5, -5, 7, -7, 6]));
+      if (bass < 41) bass = st(bass, 12); if (bass > 110) bass = st(bass, -12);
+      pluck(t, bass, len * 1.1, 0.32);
+      if (R() < 0.2) pluck(t + len * 0.66, st(bass, pick([1, -1, 12])), len * 0.4, 0.2);
+    }
+    // Klavier: Cluster und schräge Akkorde
+    if (R() < 0.07 + mood * 0.08) {
+      const root = 160 + R() * 260, n = 2 + Math.floor(R() * 4);
+      for (let i = 0; i < n; i++) key(t + R() * 0.03, st(root, pick([0, 1, 2, 5, 6, 10, 11, 13])), 0.6 + R() * 0.8, 0.045);
+    }
+    // Saxofon
+    if (phrase <= 0 && R() < 0.3) { phrase = 2 + Math.floor(R() * 6); saxPhrase(t, phrase * 60 / bpm); }
+    phrase--;
+  }
+  function tick() {
+    if (!on || !ac) return;
+    if (next < ac.currentTime) next = ac.currentTime + 0.05;
+    while (next < ac.currentTime + 0.35) {
+      if (beat % 16 === 0) { mood = Math.min(1, Math.max(0, mood + (R() - 0.5) * 0.5)); }
+      bpm = Math.min(240, Math.max(120, bpm + (R() - 0.5) * 18 + (150 + mood * 70 - bpm) * 0.05)); // Tempo schwimmt
+      const len = 60 / bpm * (0.88 + R() * 0.24);
+      playBeat(next, len);
+      next += len; beat++;
+    }
+  }
+  function start() {
+    ac = Sound.ctx; if (!ac || timer) return;
+    if (!noise) {
+      noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4;
+    bus = ac.createGain(); bus.gain.setValueAtTime(0.0001, ac.currentTime); bus.gain.exponentialRampToValueAtTime(0.5, ac.currentTime + 1.5);
+    bus.connect(comp); comp.connect(ac.destination);
+    next = ac.currentTime + 0.1; timer = setInterval(tick, 80); tick();
+  }
+  function stop() {
+    clearInterval(timer); timer = null;
+    if (bus && ac) { const b = bus; b.gain.cancelScheduledValues(ac.currentTime); b.gain.setTargetAtTime(0.0001, ac.currentTime, 0.15); setTimeout(() => b.disconnect(), 1200); }
+    bus = null;
+  }
+  return {
+    get on() { return on; },
+    resume() { if (on && !timer) start(); },
+    toggle() {
+      on = !on; try { localStorage.setItem('ff-jazz', on ? '1' : '0'); } catch (e) {}
+      if (on) start(); else stop();
+      return on;
+    },
+  };
+})();
+// War Jazz beim letzten Mal an, startet er bei der ersten Berührung wieder (Browser erlauben vorher keinen Ton)
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => Jazz.resume(), { once: true });
+function updateJazzBtn() {
+  const b = $('btn-jazz');
+  b.innerHTML = '🎷<span class="lbl"> Free Jazz</span>';
+  b.classList.toggle('on', Jazz.on); b.setAttribute('aria-pressed', Jazz.on ? 'true' : 'false');
+  b.title = Jazz.on ? 'Free Jazz läuft, ausschalten' : 'Free Jazz einschalten';
+  b.setAttribute('aria-label', b.title);
+}
+$('btn-jazz').onclick = () => { Jazz.toggle(); updateJazzBtn(); $('btn-jazz').blur(); };
+updateJazzBtn();
 
 // Geräusche aus Änderungen des Spielstands ableiten (funktioniert beim Gastgeber und bei Mitspielern gleich)
 let prevView = null;
