@@ -81,7 +81,7 @@
         </ul>
       </div>
     </details>
-    <nav class="ver-pick" aria-label="Version wählen">Version: <b>1.2 (aktuell)</b> <a href="v1.0/">1.0</a> <a href="v1/">V1 (Archiv)</a></nav>
+    <nav class="ver-pick" aria-label="Version wählen">Version: <b>1.3 (aktuell)</b> <a href="v1.0/">1.0</a> <a href="v1/">V1 (Archiv)</a></nav>
   </section>
 
   <!-- Lobby -->
@@ -126,6 +126,15 @@
       </label>
       <label>Pause vor jeder Runde (Countdown): <b id="set-pause-val">4 s</b>
         <input name="pause" type="range" min="2" max="10" step="1" value="4">
+      </label>
+      <label>Zwischen den Runden
+        <select name="next">
+          <option value="zeit">Geht nach einer Zeit von selbst weiter</option>
+          <option value="alle">Alle müssen bestätigen</option>
+        </select>
+      </label>
+      <label id="set-wait">Zeit bis zur nächsten Runde: <b id="set-wait-val">10 s</b>
+        <input name="wait" type="range" min="3" max="60" step="1" value="10">
       </label>
       <div id="set-indiv">
       <label>Spielvariante
@@ -236,7 +245,7 @@
     <span>Es gibt eine neue Version von BombRe.</span>
     <button id="btn-update" type="button">Jetzt laden</button>
   </div>
-  <p class="ver">Version 1.2 <span class="build">· __VERSION__</span></p>
+  <p class="ver">Version 1.3 <span class="build">· __VERSION__</span></p>
   <!-- Chat: wird je nach Bildschirm in die Lobby oder neben das Spielfeld gehängt -->
   <div id="chat" class="chat hidden">
     <div class="chat-grip" aria-hidden="true"></div>

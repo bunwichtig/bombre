@@ -459,3 +459,30 @@ h1 .re { color: var(--accent2); }
 .cd-msg { font-size: clamp(1rem, 3vw, 1.5rem); }
 @keyframes cd-pop { 0% { transform: scale(1.8); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.85); opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .cd b { animation: none; } .cd .cd-fg { transition: none; } }
+
+/* Pause zwischen den Runden: Bereit / Timer */
+#overlay.brk { background: rgba(10, 12, 18, .6); font-size: 1rem; text-shadow: none; overflow: auto; }
+.brk-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; max-width: 460px; width: 100%; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.brk-msg { font-size: clamp(1.2rem, 3.4vw, 1.7rem); font-weight: 800; }
+.brk-status { color: var(--muted); font-weight: 600; }
+.brk-status b { color: var(--text); font-variant-numeric: tabular-nums; }
+.brk-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.brk-bar i { display: block; height: 100%; background: var(--accent); transition: width .2s linear; }
+.brk-who { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; font-weight: 600; font-size: .92rem; }
+.brk-p { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); opacity: .65; }
+.brk-p.ok { opacity: 1; border-color: var(--accent); }
+.brk-btns, .brk-host { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.brk-btns button { min-width: 0; flex: 1 1 140px; }
+.brk-host { border-top: 1px solid var(--border); padding-top: 10px; font-size: .9rem; font-weight: 600; }
+.brk-host span { color: var(--muted); }
+.brk-host button { flex: 0 0 auto; width: auto; min-width: 0; padding: 6px 10px; font-size: .9rem; white-space: nowrap; }
+@media (max-width: 600px) {
+  #overlay.brk { padding: 6px; align-items: flex-start; }
+  .brk-card { padding: 10px 12px; gap: 7px; }
+  .brk-msg { font-size: 1.1rem; }
+  .brk-status, .brk-who { font-size: .85rem; }
+  .brk-btns button { padding: 8px 10px; }
+  .brk-host { padding-top: 7px; gap: 6px; font-size: .8rem; }
+  .brk-host > span { display: none; }
+  .brk-host button { padding: 5px 8px; font-size: .8rem; }
+}

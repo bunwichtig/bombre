@@ -164,7 +164,8 @@ function seededRandom(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 
 const MEGA_LIST = ['mega', 'pierce', 'shield', 'ghost', 'remote'];
 const MEGA_NAME = { mega: 'Megafeuer', pierce: 'Durchschlag', shield: 'Schild', ghost: 'Geist', remote: 'Fernzünder' };
 // megaW: Gewichtung der einzelnen Mega-Items untereinander (0 = kommt nicht vor)
-const DEFAULT_SETTINGS = { mode: 'klassisch', players: 4, variant: 'klassisch', size: 'auto', map: 'klassisch', pause: 4, items: 30, wins: WIN_ROUNDS, mega: 10,
+const BRK_MIN = 3, BRK_MAX = 60, BRK_STEP = 5;
+const DEFAULT_SETTINGS = { mode: 'klassisch', players: 4, variant: 'klassisch', size: 'auto', map: 'klassisch', pause: 4, next: 'zeit', wait: 10, items: 30, wins: WIN_ROUNDS, mega: 10,
   megaW: Object.fromEntries(MEGA_LIST.map((t) => [t, 100])) };
 function cleanSettings(o) {
   o = o || {};
@@ -178,6 +179,9 @@ function cleanSettings(o) {
     items: Math.max(0, Math.min(100, Math.round((+o.items || 0) / 5) * 5)),
     // Pause mit Countdown vor jeder Runde, in Sekunden
     pause: o.pause === undefined ? DEFAULT_SETTINGS.pause : Math.max(2, Math.min(10, Math.round(+o.pause) || DEFAULT_SETTINGS.pause)),
+    // Zwischen den Runden: 'zeit' = geht nach wait Sekunden von selbst weiter, 'alle' = jeder muss bestätigen
+    next: o.next === 'alle' ? 'alle' : 'zeit',
+    wait: o.wait === undefined ? DEFAULT_SETTINGS.wait : Math.max(BRK_MIN, Math.min(BRK_MAX, Math.round(+o.wait) || DEFAULT_SETTINGS.wait)),
     wins: Math.max(1, Math.min(MAX_WINS, o.wins | 0 || WIN_ROUNDS)),
     // Anteil der Mega-Items an allen Power-ups in Prozent (früher ein Schalter an/aus)
     mega: o.mega === true || o.mega === undefined ? DEFAULT_SETTINGS.mega : o.mega === false ? 0
@@ -394,6 +398,7 @@ class Game {
     this.shrink = this.rules.variant === 'schrumpf' ? this.spiral() : [];
     this.shrinkTimer = 0;
     this.phase = 'ready';
+    this.brk = null;
     this.cdTotal = this.settings.pause || DEFAULT_SETTINGS.pause;
     this.phaseTimer = this.cdTotal;
     this.msg = active ? 'Runde ' + this.round + ' · ' + MAPS[this.mapId].name : 'Alle sind AFK';
@@ -408,7 +413,7 @@ class Game {
     if (this.phase !== 'play') return;
     const left = this.players.filter((q) => !q.waiting);
     // Bleibt nur einer übrig, gibt es keinen geschenkten Sieg: Die Runde wird abgebrochen
-    if (left.length < 2) { this.msg = 'Runde abgebrochen (AFK)'; this.phase = 'roundEnd'; this.phaseTimer = 2; }
+    if (left.length < 2) { this.msg = 'Runde abgebrochen (AFK)'; this.beginBreak(); }
   }
 
   // Reihenfolge der Felder von außen nach innen, im Uhrzeigersinn
@@ -562,7 +567,15 @@ class Game {
     if (this.phase === 'roundEnd') {
       this.phaseTimer -= dt;
       this.flames.forEach((f) => (f.t -= dt)); this.flames = this.flames.filter((f) => f.t > 0);
-      if (this.phaseTimer <= 0) this.startRound();
+      const b = this.brk;
+      if (!b) { this.phaseTimer -= dt; if (this.phaseTimer <= 0) this.startRound(); return; }
+      const act = this.breakActive();
+      // Alle bereit: sofort weiter (wer gegangen ist, zählt nicht mehr)
+      if (act.length && act.every((p) => b.ready.has(p.id))) { this.startRound(); return; }
+      if (this.settings.next === 'zeit' && !b.held) {
+        this.phaseTimer -= dt;
+        if (this.phaseTimer <= 0) this.startRound();
+      }
       return;
     }
     // play
@@ -660,7 +673,7 @@ class Game {
     if (this.phase !== 'play') return;
     const alive = this.players.filter((p) => p.alive);
     const active = this.players.filter((p) => !p.waiting).length;
-    if (!active) { this.phase = 'roundEnd'; this.phaseTimer = 2; this.msg = 'Alle sind AFK'; return; }
+    if (!active) { this.phase = 'roundEnd'; this.phaseTimer = 2; this.brk = null; this.msg = 'Alle sind AFK'; return; }
     const solo = active === 1;
     const over = force || (solo ? alive.length === 0 : alive.length <= 1);
     if (!over) return;
@@ -670,13 +683,43 @@ class Game {
       this.winSeq = (this.winSeq || 0) + 1; this.lastWinner = w.name;
       this.msg = w.name + ' gewinnt die Runde';
     } else this.msg = solo ? 'Erwischt!' : 'Unentschieden';
+    this.beginBreak();
+  }
+
+  // ---------- Pause zwischen den Runden ----------
+  // Je nach Einstellung läuft eine Zeit ab (settings.wait) oder alle müssen bestätigen. Wer „Bereit“
+  // drückt, ist fertig; sind alle aktiven Spieler bereit, geht es sofort weiter. Jeder kann den Timer
+  // für diese Pause anhalten, der Gastgeber kann Zeit und Art direkt hier ändern.
+  beginBreak() {
     this.phase = 'roundEnd';
-    this.phaseTimer = 2;
+    this.brk = { ready: new Set(), held: false };
+    this.phaseTimer = this.settings.wait;
+  }
+  breakActive() { return this.players.filter((p) => !p.afk); }
+  breakAction(id, a, isHost) {
+    const b = this.brk;
+    if (this.phase !== 'roundEnd' || !b) return false;
+    const st = this.settings;
+    if (a === 'ready') { if (b.ready.has(id)) b.ready.delete(id); else b.ready.add(id); }
+    else if (a === 'hold') { if (st.next === 'zeit') b.held = !b.held; }
+    else if (!isHost) return false;
+    else if (a === 'plus' || a === 'minus') {
+      const old = st.wait;
+      st.wait = Math.max(BRK_MIN, Math.min(BRK_MAX, old + (a === 'plus' ? BRK_STEP : -BRK_STEP)));
+      this.phaseTimer = Math.max(1, Math.min(st.wait, this.phaseTimer + st.wait - old));
+      return 'settings';
+    } else if (a === 'mode') {
+      st.next = st.next === 'alle' ? 'zeit' : 'alle';
+      b.held = false; this.phaseTimer = st.wait;
+      return 'settings';
+    } else if (a === 'go') { this.startRound(); }
+    return true;
   }
 
   snapshot() {
     return {
-      t: 'state', w: W, h: H, wins: this.rules.wins, cd: this.phase === 'ready' ? +this.phaseTimer.toFixed(2) : 0, cdT: this.cdTotal || 4, variant: this.rules.variant, phase: this.phase, round: this.round, msg: this.msg, clock: Math.max(0, Math.ceil(this.clock)),
+      t: 'state', w: W, h: H, wins: this.rules.wins, cd: this.phase === 'ready' ? +this.phaseTimer.toFixed(2) : 0, cdT: this.cdTotal || 4, variant: this.rules.variant, phase: this.phase, round: this.round,
+      brk: this.phase === 'roundEnd' && this.brk ? { m: this.settings.next, l: Math.max(0, Math.ceil(this.phaseTimer)), T: this.settings.wait, r: [...this.brk.ready], h: this.brk.held } : null, msg: this.msg, clock: Math.max(0, Math.ceil(this.clock)),
       grid: this.grid.join(''),
       players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score, alive: p.alive,
         x: +p.x.toFixed(3), y: +p.y.toFixed(3), dir: p.dir, moving: p.moving, bombs: bombsOf(p), range: rangeOf(p), mega: Math.ceil(p.mega),
@@ -1035,6 +1078,7 @@ function onClientConnect(conn) {
     }
     if (m.t === 'rename') { renamePlayer(pid, m.name); return; }
     if (m.t === 'afk') { S.game.setAfk(pid, !!m.on); broadcastLobby(); return; }
+    if (m.t === 'brk') { breakAction(pid, String(m.a)); return; }
     if (m.t === 'chat') {
       const p = S.game.players.find((q) => q.id === pid);
       if (p) hostChat(p, m.text);
@@ -1054,6 +1098,25 @@ function onClientConnect(conn) {
     if (S.game.phase === 'lobby' && inGame()) enterLobby();
   };
 }
+
+// Knöpfe in der Pause zwischen den Runden (Bereit, Anhalten; Gastgeber: Zeit, Art, Sofort weiter)
+function breakAction(id, a) {
+  const r = S.game.breakAction(id, a, id === 'host');
+  if (!r) return;
+  if (r === 'settings') {
+    try { localStorage.setItem('ff-settings', JSON.stringify(S.game.settings)); } catch (e) {}
+    renderSettings(S.game.settings, true); updateModeBtn();
+  }
+  const snap = S.game.snapshot(); for (const c of S.conns.values()) c.send(snap); S.view = snap;
+}
+function sendBreak(a) {
+  if (S.role === 'host') breakAction('host', a);
+  else if (S.conn) S.conn.send({ t: 'brk', a });
+}
+$('overlay').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (b) { sendBreak(b.dataset.a); b.blur(); }
+});
 
 function broadcastLobby() {
   const msg = { t: 'lobby', players: S.game.players.map((p) => ({ id: p.id, name: p.name, color: p.color, afk: !!p.afk })), phase: S.game.phase, settings: S.game.settings, roomName: S.roomName };
@@ -1182,6 +1245,8 @@ function renderSettings(st, isHost) {
     : 'Alles selbst einstellen: Variante, Feldgröße, Power-ups und Mega-Items. Es wird endlos weitergespielt.';
   $('set-items-val').textContent = st.items + ' %';
   $('set-pause-val').textContent = st.pause + ' s';
+  $('set-wait-val').textContent = st.wait + ' s';
+  $('set-wait').classList.toggle('hidden', st.next === 'alle');
   $('set-mega-val').textContent = st.mega + ' %';
   // Wie viel Prozent aller Power-ups ergibt das je Mega-Item?
   const sum = MEGA_LIST.reduce((a, t) => a + st.megaW[t], 0);
@@ -1194,7 +1259,7 @@ function renderSettings(st, isHost) {
 }
 function readSettings() {
   const f = $('settings');
-  return cleanSettings({ mode: f.querySelector('input[name=mode]:checked').value, variant: f.variant.value, size: f.size.value, map: f.map.value, pause: f.pause.value, items: f.items.value, wins: WIN_ROUNDS, mega: f.mega.value,
+  return cleanSettings({ mode: f.querySelector('input[name=mode]:checked').value, variant: f.variant.value, size: f.size.value, map: f.map.value, pause: f.pause.value, next: f.next.value, wait: f.wait.value, items: f.items.value, wins: WIN_ROUNDS, mega: f.mega.value,
     megaW: Object.fromEntries(MEGA_LIST.map((t) => [t, f['w_' + t].value])) });
 }
 function loadSavedSettings() {
@@ -1297,7 +1362,13 @@ addEventListener('keydown', (e) => {
   if (!inGame() || (e.target && e.target.closest && e.target.closest('input, textarea'))) return;
   const d = KEYMAP[e.code];
   if (d) { press(d); e.preventDefault(); }
-  else if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { bomb(); e.preventDefault(); }
+  else if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
+    // In der Pause zwischen den Runden heißt Enter „Bereit“
+    const v = S.view;
+    if (e.code === 'Enter' && v && v.phase === 'roundEnd' && v.brk && !v.brk.r.includes(S.myId)) sendBreak('ready');
+    else bomb();
+    e.preventDefault();
+  }
   else if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && !e.repeat) { detonate(); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => { const d = KEYMAP[e.code]; if (d) release(d); });
@@ -1695,15 +1766,49 @@ function draw(v, isHost) {
       ov.innerHTML = `<div class="cd"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="cd-bg" cx="50" cy="50" r="44"/><circle class="cd-fg" cx="50" cy="50" r="44"/></svg><b>${n}</b></div><div class="cd-msg">${esc(v.msg)}</div>`;
     }
     ov.querySelector('.cd-fg').style.strokeDashoffset = (276.5 * (1 - v.cd / (v.cdT || 4))).toFixed(1);
-    ov.classList.add('ready'); ov.classList.remove('hidden');
+    ov.classList.add('ready'); ov.classList.remove('hidden', 'brk');
+  } else if (v.phase === 'roundEnd' && v.brk) {
+    drawBreak(ov, v, isHost);
   } else {
     if (ov.dataset.cd) { ov.dataset.cd = ''; ov.textContent = ''; }
-    ov.classList.remove('ready');
+    ov.classList.remove('ready', 'brk');
     ov.classList.toggle('hidden', !v.msg);
     if (v.msg && ov.textContent !== v.msg) ov.textContent = v.msg;
   }
   $('btn-again').classList.toggle('hidden', !isHost);
   $('btn-mode').classList.toggle('hidden', !isHost);
+}
+
+// Pause zwischen den Runden: Ergebnis, Restzeit oder wer schon bereit ist, dazu die Knöpfe.
+// Neu aufgebaut wird nur, wenn sich etwas außer der Restzeit ändert, damit Klicks nicht verloren gehen.
+function drawBreak(ov, v, isHost) {
+  const b = v.brk, act = v.players.filter((p) => !p.afk);
+  const mine = b.r.includes(S.myId), meAfk = !act.some((p) => p.id === S.myId);
+  const nReady = act.filter((p) => b.r.includes(p.id)).length;
+  const timed = b.m === 'zeit' && !b.h;
+  const key = 'b|' + [v.msg, b.m, b.h, b.T, b.r.join(','), act.map((p) => p.id + p.name).join(','), isHost, meAfk].join('|');
+  if (ov.dataset.cd !== key) {
+    ov.dataset.cd = key;
+    const who = act.map((p) => `<span class="brk-p${b.r.includes(p.id) ? ' ok' : ''}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} ${b.r.includes(p.id) ? '✓' : '…'}</span>`).join('');
+    const status = b.m === 'alle' ? `Weiter, wenn alle bereit sind (${nReady}/${act.length})`
+      : b.h ? `Angehalten · weiter, wenn alle bereit sind (${nReady}/${act.length})`
+      : `Nächste Runde in <b class="brk-t"></b> s`;
+    ov.innerHTML = `<div class="brk-card"><div class="brk-msg">${esc(v.msg)}</div>` +
+      `<div class="brk-status">${status}</div>` + (timed ? '<div class="brk-bar"><i></i></div>' : '') +
+      `<div class="brk-who">${who}</div>` +
+      `<div class="brk-btns">` +
+      (meAfk ? '' : `<button type="button" data-a="ready" class="${mine ? 'secondary' : ''}">${mine ? '↩ Doch noch warten' : '✓ Bereit'}</button>`) +
+      (b.m === 'zeit' ? `<button type="button" data-a="hold" class="secondary">${b.h ? '▶ Timer weiter' : '⏸ Anhalten'}</button>` : '') +
+      `</div>` +
+      (isHost ? `<div class="brk-host"><span>Gastgeber:</span>` +
+        (b.m === 'zeit' ? `<button type="button" data-a="minus" class="secondary" title="${BRK_STEP} Sekunden weniger"${b.T <= BRK_MIN ? ' disabled' : ''}>− ${BRK_STEP} s</button><b>${b.T} s</b><button type="button" data-a="plus" class="secondary" title="${BRK_STEP} Sekunden mehr"${b.T >= BRK_MAX ? ' disabled' : ''}>+ ${BRK_STEP} s</button>` : '') +
+        `<button type="button" data-a="mode" class="secondary">${b.m === 'zeit' ? '👥 Alle bestätigen' : '⏱ Mit Timer'}</button>` +
+        `<button type="button" data-a="go" class="secondary">⏭ Jetzt weiter</button></div>` : '') +
+      `</div>`;
+  }
+  const t = ov.querySelector('.brk-t'); if (t) t.textContent = b.l;
+  const bar = ov.querySelector('.brk-bar i'); if (bar) bar.style.width = (100 * b.l / (b.T || 1)).toFixed(1) + '%';
+  ov.classList.add('brk'); ov.classList.remove('hidden', 'ready');
 }
 
 function drawWall(px, py) {
