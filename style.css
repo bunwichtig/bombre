@@ -664,3 +664,17 @@ header { position: relative; }
   .room-card .name-form { flex: 1 1 auto; min-width: 0; }
   .room-card #lobby-afk .lbl { display: none; }
 }
+.voice-btn { overflow: visible; }
+.voice-btn .vmore { position: absolute; right: -7px; bottom: -7px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: .7rem; line-height: 1; background: var(--panel); color: var(--text); border: 1px solid #7ee06a; cursor: pointer; }
+.voice-btn.flash { animation: voice-flash .75s ease-out; }
+@keyframes voice-flash { 0% { box-shadow: 0 0 0 0 rgba(126, 224, 106, .9); background: #b9ff9f; color: #10131c; } 100% { box-shadow: 0 0 0 14px rgba(126, 224, 106, 0); } }
+@media (max-width: 860px) { body.ingame header .voice-btn { position: relative; } }
+.vp-hold { display: block; margin: 8px 0 4px; font-size: .9rem; }
+.vp-hold input { width: 100%; }
+.voice-panel.compact { top: 4px; left: 8px; right: 8px; width: auto; padding: 6px 12px; }
+.voice-panel.compact .gs-head, .voice-panel.compact #vp-state, .voice-panel.compact .vp-list, .voice-panel.compact #vp-toggle { display: none; }
+.voice-panel.compact .vp-hold { margin: 0; }
+.voice-slot .voice-btn { position: relative; }
+.voice-panel.compact #vp-meter { display: none; }
+.voice-panel.compact .vp-hold { display: flex; align-items: center; gap: 8px; font-size: .8rem; white-space: nowrap; }
+.voice-panel.compact .vp-hold input { flex: 1; min-width: 0; }

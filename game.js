@@ -1011,7 +1011,9 @@ const Voice = {
   speaking: new Set(), // wer gerade spricht (vom Gastgeber)
   muted: new Set(),    // Mitspieler, die ich stummgeschaltet habe
   talking: false, vad: null, src: null, floor: -60, lastVoice: 0, level: 0,
-  blinkT: [], panelOpen: false,
+  blinkT: [], panelOpen: false, autoT: 0,
+  // Nachlauf: so lange bleibt das Mikrofon nach dem letzten Laut offen (Regler im Sprachfenster, wird gemerkt)
+  hold: (() => { try { const v = +localStorage.getItem('ff-voice-hold'); return v >= 100 && v <= 1500 ? v : 350; } catch (e) { return 350; } })(),
 
   send(m) {
     if (S.role === 'host') hostVoice('host', m);
@@ -1056,8 +1058,12 @@ const Voice = {
     Voice.startVad();
     Voice.send({ t: 'vjoin', pid: Voice.pid });
     const others = [...Voice.roster.keys()].filter((id) => id !== S.myId).length;
-    Voice.note(others ? 'Sprachchat an. Du sendest nur, wenn du sprichst.' : 'Sprachchat an. Sobald jemand anderes ihn einschaltet, hört ihr euch.');
+    if (!others) Voice.note('Sprachchat an. Sobald jemand anderes ihn einschaltet, hört ihr euch.');
     Voice.paint();
+    // Kurz aufleuchten und den Regler zeigen, das Fenster geht von selbst wieder zu
+    const b = $('btn-voice'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
+    setTimeout(() => b.classList.remove('flash'), 750);
+    Voice.open(true, true);
   },
   stop(silent) {
     if (Voice.on && !silent) Voice.send({ t: 'vjoin', pid: null });
@@ -1221,7 +1227,7 @@ const Voice = {
       const thr = Math.max(Voice.floor + 12, -50);
       if (db > thr) Voice.lastVoice = now;
       Voice.level = Math.max(0, Math.min(1, (db + 70) / 50));
-      const talk = now - Voice.lastVoice < 700; // nach dem letzten Laut noch kurz offen lassen
+      const talk = now - Voice.lastVoice < Voice.hold; // nach dem letzten Laut noch kurz offen lassen
       if (talk !== Voice.talking) Voice.setTalking(talk);
       if (Voice.panelOpen) Voice.meter();
     }, 40);
@@ -1261,8 +1267,9 @@ const Voice = {
     b.classList.toggle('on', Voice.on); b.classList.toggle('talk', Voice.on && Voice.talking);
     b.classList.toggle('busy', Voice.starting);
     b.setAttribute('aria-pressed', Voice.on ? 'true' : 'false');
-    b.innerHTML = '🎙️<span class="lbl"> ' + (Voice.starting ? 'Verbinde …' : Voice.on ? 'Sprachchat an' : 'Sprachchat') + '</span>';
-    b.title = Voice.on ? 'Sprachchat ist an. Tippen: wer dabei ist, Stummschalten, Ausschalten' : 'Sprachchat einschalten (Mikrofon sendet nur, wenn du sprichst)';
+    b.innerHTML = '🎙️<span class="lbl"> ' + (Voice.starting ? 'Verbinde …' : Voice.on ? 'Sprachchat an' : 'Sprachchat') + '</span>' +
+      (Voice.on ? '<span class="vmore" title="Regler und Mitspieler">▾</span>' : '');
+    b.title = Voice.on ? 'Sprachchat ist an. Klicken schaltet ihn aus, ▾ zeigt Regler und Mitspieler' : 'Sprachchat einschalten (Mikrofon sendet nur, wenn du sprichst)';
     b.setAttribute('aria-label', b.title);
     if (S.lastLobby && !$('screen-lobby').classList.contains('hidden')) renderLobby(S.lastLobby);
     if (Voice.panelOpen) Voice.renderPanel();
@@ -1286,20 +1293,35 @@ const Voice = {
     $('vp-toggle').textContent = Voice.on ? 'Sprachchat ausschalten' : 'Sprachchat einschalten';
     $('vp-toggle').disabled = Voice.starting;
     $('vp-meter').classList.toggle('hidden', !Voice.on);
+    $('vp-hold').classList.toggle('hidden', !Voice.on);
+    $('vp-hold-in').value = Voice.hold; $('vp-hold-val').textContent = (Voice.hold / 1000).toFixed(2).replace('.', ',') + ' s';
     Voice.meter();
   },
   meter() { const m = $('vp-meter'); m.style.setProperty('--lv', Voice.on ? Voice.level.toFixed(2) : 0); m.classList.toggle('talk', Voice.talking); },
-  open(v) {
+  open(v, auto) {
+    clearTimeout(Voice.autoT);
+    if (v && auto) Voice.autoT = setTimeout(() => Voice.open(false), 6000);
     Voice.panelOpen = v;
+    // Handy im Spiel: beim Einschalten nur eine schmale Leiste mit dem Regler über der Titelzeile, damit das Feld frei bleibt
+    $('voice-panel').classList.toggle('compact', !!(v && auto && inGame() && Chat.mobile()));
     $('voice-panel').classList.toggle('hidden', !v);
     if (v) Voice.renderPanel();
   },
 };
-$('btn-voice').onclick = () => {
+// Ein Klick schaltet an, der nächste aus. Das ▾ am Knopf öffnet Regler und Mitspieler.
+$('btn-voice').onclick = (e) => {
   $('btn-voice').blur();
-  if (!Voice.on && !Voice.starting) Voice.start();
-  else Voice.open(!Voice.panelOpen);
+  if (Voice.starting) return;
+  if (Voice.on && e.target.closest('.vmore')) { Voice.open(!Voice.panelOpen); return; }
+  if (Voice.on) { Voice.stop(); Voice.open(false); } else Voice.start();
 };
+// Wer im Fenster etwas macht, dem geht es nicht von selbst zu
+for (const ev of ['pointerdown', 'input', 'focusin']) $('voice-panel').addEventListener(ev, () => clearTimeout(Voice.autoT));
+$('vp-hold-in').addEventListener('input', (e) => {
+  Voice.hold = Math.max(100, Math.min(1500, +e.target.value || 350));
+  try { localStorage.setItem('ff-voice-hold', String(Voice.hold)); } catch (err) {}
+  $('vp-hold-val').textContent = (Voice.hold / 1000).toFixed(2).replace('.', ',') + ' s';
+});
 $('vp-close').onclick = () => Voice.open(false);
 $('vp-toggle').onclick = () => { if (Voice.on) { Voice.stop(); Voice.open(false); } else Voice.start(); };
 $('vp-list').addEventListener('click', (e) => {
@@ -2508,7 +2530,7 @@ const HELP = [
   ['#stage', 'Das Spielfeld. Bei „Wischen“: irgendwo in eine Richtung wischen und den Finger liegen lassen, um zu laufen. Bomben legst du mit dem 💣-Knopf.'],
   ['.ctl-pick label', 'Handysteuerung: „Tasten“ zeigt ein Steuerkreuz, bei „Wischen“ wischst du irgendwo auf dem Bildschirm. Gilt nur für diesen Browser.'],
   ['#btn-mute', 'Schaltet Ton und Effekte an oder aus.'],
-  ['#btn-voice', 'Sprachchat: Einmal tippen schaltet ihn ein. Dein Mikrofon sendet dann nur, wenn du sprichst, und solange ist dein Spielton stumm. Nochmal tippen zeigt, wer dabei ist, und zum Ausschalten.'],
+  ['#btn-voice', 'Sprachchat: Ein Klick schaltet ihn ein, der nächste wieder aus. Dein Mikrofon sendet nur, wenn du sprichst, und solange ist dein Spielton stumm. Das ▾ am Knopf zeigt den Regler für den Nachlauf und die Mitspieler zum Stummschalten.'],
   ['#btn-afk', 'AFK (nicht am Platz): Du setzt aus, ab sofort und in allen weiteren Runden, bis du wieder da bist. Ausgesetzte Runden zählen nicht als Niederlage.'],
   ['#lobby-afk', 'AFK (nicht am Platz): Du setzt aus, bis du wieder da bist. Ausgesetzte Runden zählen nicht als Niederlage.'],
   ['.map-pick button', 'Karte: wie die festen Blöcke stehen. Karten mit 🎲 werden jede Runde neu gewürfelt, „Zufall“ nimmt jede Runde eine andere Karte.'],
