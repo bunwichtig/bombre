@@ -653,3 +653,8 @@ header { position: relative; }
   .hud-row .voice-btn .lbl { display: none; }
   body.ingame.ctl-wischen .hud-row { touch-action: none; }
 }
+/* Namensfeld, „Ändern“ und AFK auf einer Linie */
+.room-card .inv-row { align-items: center; }
+.room-card .inv-row input { margin: 0; }
+.room-card .room-me { align-items: flex-end; }
+.room-card #lobby-afk { margin: 0; }
