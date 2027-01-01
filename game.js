@@ -1904,7 +1904,7 @@ $('in-name').value = saved('ff-name') || randomName();
 $('in-room').value = saved('ff-room') || randomRoom();
 $('in-pass').value = saved('ff-pass') || randomPassword();
 $('btn-random').onclick = () => {
-  $('in-name').value = randomName();
+  // Der eigene Name bleibt, gewürfelt werden nur Raum und Passwort
   $('in-room').value = randomRoom();
   $('in-pass').value = randomPassword();
 };
