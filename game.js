@@ -882,6 +882,8 @@ const S = {
   disp: new Map(),   // geglättete Positionen für die Anzeige
   input: { dx: 0, dy: 0, bomb: 0, det: 0 },
   lastSent: '',
+  vroster: new Map(), // nur Gastgeber: Spieler-ID -> Sprach-Kennung aller, die im Sprachchat sind
+  vspk: new Set(),    // nur Gastgeber: wer gerade spricht
 };
 
 // ---------- Chat ----------
@@ -974,6 +976,342 @@ const Chat = {
   },
 };
 
+// ---------- Sprachchat ----------
+// Sprache läuft direkt zwischen allen, die den Sprachchat eingeschaltet haben (jeder mit jedem, WebRTC-Anrufe über
+// PeerJS, mit einer eigenen Peer-Kennung nur für die Sprache). Der Gastgeber verteilt nur die Liste, wer mit welcher
+// Kennung dabei ist. So erfahren nur Spieler mit richtigem Passwort die Kennungen, Anrufe von anderen werden abgelehnt.
+// Das Mikrofon sendet nur, solange man spricht (Sprachaktivierung). Solange man spricht, ist der eigene Spielton stumm.
+// Wer anruft, ist festgelegt: immer die kleinere Kennung. So rufen sich zwei nie gleichzeitig gegenseitig an.
+const VOICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+function voiceRosterMsg() { return { t: 'vroster', list: [...S.vroster], spk: [...S.vspk] }; }
+function broadcastVoice() {
+  const msg = voiceRosterMsg();
+  for (const c of S.conns.values()) c.send(msg);
+  Voice.setRoster(msg);
+}
+function hostVoice(id, m) {
+  if (m.t === 'vjoin') {
+    const pid = typeof m.pid === 'string' && VOICE_ID.test(m.pid) ? m.pid : null;
+    if (pid) S.vroster.set(id, pid); else { S.vroster.delete(id); S.vspk.delete(id); }
+    broadcastVoice();
+  } else if (m.t === 'vs') {
+    const on = !!m.on;
+    if (!S.vroster.has(id) || on === S.vspk.has(id)) return;
+    if (on) S.vspk.add(id); else S.vspk.delete(id);
+    const msg = { t: 'vs', id, on };
+    for (const c of S.conns.values()) c.send(msg);
+    Voice.onSpeak(msg);
+  }
+}
+const Voice = {
+  on: false, starting: false, peer: null, pid: '', mic: null, out: null,
+  roster: new Map(),   // Spieler-ID -> Sprach-Kennung (vom Gastgeber)
+  links: new Map(),    // Spieler-ID -> { pid, call, audio, state: 'wait' | 'ok' | 'fail', timer, tries }
+  pending: new Map(),  // Sprach-Kennung -> Anruf, der ankam, bevor die Liste da war
+  speaking: new Set(), // wer gerade spricht (vom Gastgeber)
+  muted: new Set(),    // Mitspieler, die ich stummgeschaltet habe
+  talking: false, vad: null, src: null, floor: -60, lastVoice: 0, level: 0,
+  blinkT: [], panelOpen: false,
+
+  send(m) {
+    if (S.role === 'host') hostVoice('host', m);
+    else if (S.conn) S.conn.send(m);
+  },
+  note(text) { Chat.toast({ name: '🎙️ Sprachchat', color: '#7ee06a', text }); },
+  players() { return (S.lastLobby && S.lastLobby.players) || (S.view && S.view.players) || []; },
+  nameOf(id) { const p = Voice.players().find((q) => q.id === id); return p ? p.name : 'Mitspieler'; },
+
+  async start() {
+    if (Voice.on || Voice.starting || !S.role) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Voice.note('Dieser Browser erlaubt hier kein Mikrofon.');
+    if (!window.Peer) return Voice.note('Die Netzwerk-Bibliothek fehlt, der Sprachchat geht gerade nicht.');
+    Voice.starting = true; Voice.stopBlink(); Voice.paint();
+    Sound.init();
+    try {
+      Voice.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    } catch (e) {
+      Voice.starting = false; Voice.paint();
+      return Voice.note(e && e.name === 'NotAllowedError' ? 'Das Mikrofon ist nicht erlaubt. Erlaube es in den Browser-Einstellungen für diese Seite und tippe dann nochmal.' : 'Kein Mikrofon gefunden.');
+    }
+    if (!S.role) { Voice.cleanup(); return; }
+    // Gesendet wird eine Kopie der Mikrofonspur: Die wird zwischen den Sätzen stumm geschaltet,
+    // das Original bleibt offen, damit die Sprachaktivierung weiter mithört.
+    Voice.out = new MediaStream([Voice.mic.getAudioTracks()[0].clone()]);
+    Voice.out.getAudioTracks()[0].enabled = false;
+    try {
+      Voice.pid = await new Promise((resolve, reject) => {
+        const peer = new Peer(); Voice.peer = peer;
+        const t = setTimeout(() => reject(new Error('timeout')), 15000);
+        peer.on('open', (id) => { clearTimeout(t); resolve(id); });
+        peer.on('error', (e) => { clearTimeout(t); reject(e); });
+      });
+    } catch (e) {
+      Voice.cleanup();
+      return Voice.note('Der Sprachchat konnte sich nicht verbinden. Versuch es gleich nochmal.');
+    }
+    if (!S.role) { Voice.cleanup(); return; }
+    Voice.peer.on('call', (c) => Voice.incoming(c));
+    Voice.peer.on('disconnected', () => { try { if (Voice.peer && !Voice.peer.destroyed) Voice.peer.reconnect(); } catch (e) {} });
+    Voice.on = true; Voice.starting = false;
+    Voice.startVad();
+    Voice.send({ t: 'vjoin', pid: Voice.pid });
+    const others = [...Voice.roster.keys()].filter((id) => id !== S.myId).length;
+    Voice.note(others ? 'Sprachchat an. Du sendest nur, wenn du sprichst.' : 'Sprachchat an. Sobald jemand anderes ihn einschaltet, hört ihr euch.');
+    Voice.paint();
+  },
+  stop(silent) {
+    if (Voice.on && !silent) Voice.send({ t: 'vjoin', pid: null });
+    Voice.cleanup();
+  },
+  cleanup() {
+    Voice.on = false; Voice.starting = false;
+    clearInterval(Voice.vad); Voice.vad = null;
+    if (Voice.src) { try { Voice.src.disconnect(); } catch (e) {} Voice.src = null; }
+    for (const id of [...Voice.links.keys()]) Voice.closeLink(id);
+    for (const c of Voice.pending.values()) { try { c.close(); } catch (e) {} }
+    Voice.pending.clear();
+    if (Voice.peer) { try { Voice.peer.destroy(); } catch (e) {} Voice.peer = null; }
+    for (const st of [Voice.mic, Voice.out]) if (st) st.getTracks().forEach((t) => t.stop());
+    Voice.mic = Voice.out = null; Voice.pid = '';
+    if (Voice.talking) { Voice.talking = false; Sound.duck(false); Jazz.duck(false); }
+    Voice.level = 0;
+    Voice.paint();
+  },
+  // Beim Verlassen des Raums: alles vergessen
+  reset() {
+    Voice.cleanup(); Voice.roster.clear(); Voice.speaking.clear(); Voice.muted.clear();
+    Voice.stopBlink(); Voice.open(false); Voice.paint();
+  },
+
+  setRoster(m) {
+    Voice.roster = new Map((Array.isArray(m.list) ? m.list : []).filter((e) => Array.isArray(e) && typeof e[1] === 'string' && VOICE_ID.test(e[1])).map((e) => [String(e[0]), e[1]]));
+    Voice.speaking = new Set((Array.isArray(m.spk) ? m.spk : []).map(String).filter((id) => Voice.roster.has(id)));
+    Voice.sync(); Voice.paint();
+  },
+  onSpeak(m) {
+    if (!Voice.roster.has(m.id)) return;
+    if (m.on) Voice.speaking.add(m.id); else Voice.speaking.delete(m.id);
+    Voice.paint();
+  },
+  // Verbindungen an die Liste anpassen: Neue anrufen (oder auf ihren Anruf warten), Weggegangene auflegen
+  sync() {
+    for (const [id, l] of Voice.links) if (!Voice.on || Voice.roster.get(id) !== l.pid) Voice.closeLink(id);
+    if (!Voice.on) return;
+    for (const [id, pid] of Voice.roster) {
+      if (id === S.myId || pid === Voice.pid || Voice.links.has(id)) continue;
+      const waiting = Voice.pending.get(pid);
+      if (waiting) { Voice.pending.delete(pid); Voice.answer(id, pid, waiting); }
+      else if (Voice.pid < pid) Voice.dial(id, pid);
+      else Voice.watch(id, Voice.link(id, pid), 45000); // die andere Seite ruft an (samt zwei Wiederholungen)
+    }
+  },
+  link(id, pid) {
+    let l = Voice.links.get(id);
+    if (!l) { l = { pid, call: null, audio: null, state: 'wait', timer: 0, tries: 0 }; Voice.links.set(id, l); }
+    return l;
+  },
+  watch(id, l, ms = 20000) {
+    clearTimeout(l.timer);
+    l.timer = setTimeout(() => Voice.fail(id, l), ms);
+  },
+  dial(id, pid) {
+    const l = Voice.link(id, pid);
+    let call = null;
+    try { call = Voice.peer.call(pid, Voice.out); } catch (e) {}
+    if (!call) { Voice.watch(id, l); return; }
+    Voice.bind(id, l, call);
+  },
+  incoming(call) {
+    if (!Voice.on) { try { call.close(); } catch (e) {} return; }
+    const hit = [...Voice.roster].find(([id, pid]) => pid === call.peer && id !== S.myId);
+    if (!hit) {
+      // Liste noch nicht da? Kurz warten, danach ablehnen (nur Spieler aus dem Raum dürfen anrufen)
+      const old = Voice.pending.get(call.peer); if (old && old !== call) { try { old.close(); } catch (e) {} }
+      Voice.pending.set(call.peer, call);
+      setTimeout(() => { if (Voice.pending.get(call.peer) === call) { Voice.pending.delete(call.peer); try { call.close(); } catch (e) {} } }, 8000);
+      return;
+    }
+    Voice.answer(hit[0], hit[1], call);
+  },
+  answer(id, pid, call) {
+    const l = Voice.link(id, pid);
+    try { call.answer(Voice.out); } catch (e) { return; }
+    Voice.bind(id, l, call);
+  },
+  bind(id, l, call) {
+    if (l.call && l.call !== call) { const old = l.call; l.call = null; try { old.close(); } catch (e) {} }
+    l.call = call; if (l.state !== 'ok') l.state = 'wait';
+    Voice.watch(id, l);
+    const mine = () => Voice.links.get(id) === l && l.call === call;
+    call.on('stream', (rs) => {
+      if (!mine()) return;
+      clearTimeout(l.timer); l.state = 'ok'; l.tries = 0;
+      if (!l.audio) {
+        l.audio = document.createElement('audio');
+        l.audio.autoplay = true; l.audio.setAttribute('playsinline', ''); l.audio.className = 'voice-audio';
+        document.body.appendChild(l.audio);
+      }
+      l.audio.srcObject = rs; l.audio.muted = Voice.muted.has(id);
+      const p = l.audio.play(); if (p && p.catch) p.catch(() => {});
+      Voice.paint();
+    });
+    call.on('close', () => { if (mine()) Voice.fail(id, l, true); });
+    call.on('error', () => { if (mine()) Voice.fail(id, l); });
+    const pc = call.peerConnection;
+    if (pc) pc.addEventListener('iceconnectionstatechange', () => {
+      if (!mine()) return;
+      if (pc.iceConnectionState === 'failed') Voice.fail(id, l);
+      else if (pc.iceConnectionState === 'disconnected') Voice.watch(id, l); // kurz weg: 20 s Zeit, sich wieder zu fangen
+      else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') { if (l.state === 'ok') clearTimeout(l.timer); }
+    });
+  },
+  // Verbindung klappt nicht: Wer anruft, versucht es noch zweimal, danach gibt es einen Hinweis
+  fail(id, l, closed) {
+    if (Voice.links.get(id) !== l || !Voice.on) return;
+    clearTimeout(l.timer);
+    if (l.call) { const c = l.call; l.call = null; try { c.close(); } catch (e) {} }
+    if (Voice.pid < l.pid && l.tries < 2) {
+      l.tries++; l.state = 'wait'; Voice.paint();
+      setTimeout(() => { if (Voice.links.get(id) === l && Voice.on && !l.call) Voice.dial(id, l.pid); }, 1500 * l.tries);
+      return;
+    }
+    if (closed && Voice.pid > l.pid && l.state !== 'fail') { l.state = 'wait'; Voice.watch(id, l, 45000); Voice.paint(); return; }
+    if (l.state !== 'fail') {
+      l.state = 'fail';
+      Voice.note(`Keine Sprachverbindung zu ${Voice.nameOf(id)}. Vermutlich blockiert ein Netz die Verbindung. Das Spiel läuft trotzdem weiter.`);
+    }
+    Voice.paint();
+  },
+  closeLink(id) {
+    const l = Voice.links.get(id); if (!l) return;
+    Voice.links.delete(id); clearTimeout(l.timer);
+    if (l.call) { try { l.call.close(); } catch (e) {} }
+    if (l.audio) { l.audio.srcObject = null; l.audio.remove(); }
+  },
+  retry(id) {
+    const l = Voice.links.get(id); if (!l || !Voice.on) return;
+    l.tries = 0; l.state = 'wait';
+    Voice.dial(id, l.pid); // von Hand neu: hier ruft jede Seite an, die andere hat ja schon aufgegeben
+    Voice.paint();
+  },
+  toggleMute(id) {
+    if (Voice.muted.has(id)) Voice.muted.delete(id); else Voice.muted.add(id);
+    const l = Voice.links.get(id); if (l && l.audio) l.audio.muted = Voice.muted.has(id);
+    Voice.paint();
+  },
+
+  // Sprachaktivierung: Lautstärke des Mikrofons messen, gegen das Grundrauschen vergleichen
+  startVad() {
+    const ac = Sound.ctx;
+    const track = Voice.out.getAudioTracks()[0];
+    if (!ac || !ac.createMediaStreamSource) { track.enabled = true; return; } // ohne Web Audio: Mikro einfach offen
+    if (ac.state === 'suspended') ac.resume();
+    Voice.src = ac.createMediaStreamSource(Voice.mic);
+    const an = ac.createAnalyser(); an.fftSize = 1024; Voice.src.connect(an);
+    const buf = new Float32Array(an.fftSize);
+    Voice.floor = -60; Voice.lastVoice = 0;
+    Voice.vad = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const db = 10 * Math.log10(sum / buf.length + 1e-12), now = performance.now();
+      // Grundrauschen: fällt sofort mit, steigt nur langsam und nur in Sprechpausen
+      if (db < Voice.floor) Voice.floor = db;
+      else if (!Voice.talking) Voice.floor += (db - Voice.floor) * 0.01;
+      Voice.floor = Math.min(-38, Math.max(-80, Voice.floor));
+      const thr = Math.max(Voice.floor + 12, -50);
+      if (db > thr) Voice.lastVoice = now;
+      Voice.level = Math.max(0, Math.min(1, (db + 70) / 50));
+      const talk = now - Voice.lastVoice < 700; // nach dem letzten Laut noch kurz offen lassen
+      if (talk !== Voice.talking) Voice.setTalking(talk);
+      if (Voice.panelOpen) Voice.meter();
+    }, 40);
+  },
+  setTalking(on) {
+    Voice.talking = on;
+    if (Voice.out) Voice.out.getAudioTracks()[0].enabled = on;
+    Sound.duck(on); Jazz.duck(on);
+    Voice.send({ t: 'vs', on });
+    Voice.paint();
+  },
+
+  // Knopf blinkt beim Reinkommen 8 Sekunden und nach 30 Sekunden noch einmal 5 Sekunden
+  greet() {
+    Voice.stopBlink();
+    Voice.blink(8000);
+    Voice.blinkT.push(setTimeout(() => Voice.blink(5000), 30000));
+  },
+  blink(ms) {
+    if (Voice.on || Voice.starting || !S.role) return;
+    $('btn-voice').classList.add('blink');
+    Voice.blinkT.push(setTimeout(() => $('btn-voice').classList.remove('blink'), ms));
+  },
+  stopBlink() { for (const t of Voice.blinkT) clearTimeout(t); Voice.blinkT = []; $('btn-voice').classList.remove('blink'); },
+
+  // Kleines Symbol neben dem Namen (Lobby, Anzeige über dem Spielfeld)
+  tag(id) {
+    if (!Voice.roster.has(id)) return '';
+    const me = id === S.myId, l = Voice.links.get(id);
+    if (!me && l && l.state === 'fail') return ' <span class="vtag fail" title="Keine Sprachverbindung">🎙️⚠️</span>';
+    if (!me && Voice.muted.has(id)) return ' <span class="vtag" title="Von dir stummgeschaltet">🔇</span>';
+    if (Voice.speaking.has(id)) return ' <span class="vtag spk" title="Spricht gerade">🗣️</span>';
+    return ' <span class="vtag" title="Im Sprachchat">🎙️</span>';
+  },
+  paint() {
+    const b = $('btn-voice');
+    b.classList.toggle('on', Voice.on); b.classList.toggle('talk', Voice.on && Voice.talking);
+    b.classList.toggle('busy', Voice.starting);
+    b.setAttribute('aria-pressed', Voice.on ? 'true' : 'false');
+    b.innerHTML = '🎙️<span class="lbl"> ' + (Voice.starting ? 'Verbinde …' : Voice.on ? 'Sprachchat an' : 'Sprachchat') + '</span>';
+    b.title = Voice.on ? 'Sprachchat ist an. Tippen: wer dabei ist, Stummschalten, Ausschalten' : 'Sprachchat einschalten (Mikrofon sendet nur, wenn du sprichst)';
+    b.setAttribute('aria-label', b.title);
+    if (S.lastLobby && !$('screen-lobby').classList.contains('hidden')) renderLobby(S.lastLobby);
+    if (Voice.panelOpen) Voice.renderPanel();
+  },
+  renderPanel() {
+    const rows = Voice.players().filter((p) => p.id !== S.myId).map((p) => {
+      const inVc = Voice.roster.has(p.id), l = Voice.links.get(p.id), muted = Voice.muted.has(p.id);
+      let st = 'nicht im Sprachchat';
+      if (inVc && !Voice.on) st = 'im Sprachchat';
+      else if (inVc && l) st = l.state === 'ok' ? (Voice.speaking.has(p.id) ? '🗣️ spricht' : 'verbunden') : l.state === 'fail' ? '⚠️ keine Verbindung' : 'verbinde …';
+      const act = inVc && Voice.on
+        ? (l && l.state === 'fail' ? `<button type="button" class="secondary" data-vretry="${esc(p.id)}">Neu versuchen</button>` : '') +
+          `<button type="button" class="secondary vmute${muted ? ' on' : ''}" data-vmute="${esc(p.id)}" aria-pressed="${muted}">${muted ? '🔇 Stumm' : '🔊 Hören'}</button>`
+        : '';
+      return `<li class="${inVc ? '' : 'off'}"><span class="dot" style="background:${esc(p.color || '#888')}"></span><b>${esc(p.name)}</b><small>${st}</small><span class="vp-act">${act}</span></li>`;
+    }).join('');
+    $('vp-list').innerHTML = rows || '<li class="off"><small>Noch niemand anderes im Raum.</small></li>';
+    $('vp-state').textContent = Voice.starting ? 'Mikrofon und Verbindung werden vorbereitet …'
+      : Voice.on ? 'Dein Mikrofon sendet nur, wenn du sprichst. Solange ist dein Spielton stumm.'
+      : 'Aus. Eingeschaltet sendet dein Mikrofon nur, wenn du sprichst, und solange ist dein Spielton stumm. Kopfhörer helfen gegen Echo.';
+    $('vp-toggle').textContent = Voice.on ? 'Sprachchat ausschalten' : 'Sprachchat einschalten';
+    $('vp-toggle').disabled = Voice.starting;
+    $('vp-meter').classList.toggle('hidden', !Voice.on);
+    Voice.meter();
+  },
+  meter() { const m = $('vp-meter'); m.style.setProperty('--lv', Voice.on ? Voice.level.toFixed(2) : 0); m.classList.toggle('talk', Voice.talking); },
+  open(v) {
+    Voice.panelOpen = v;
+    $('voice-panel').classList.toggle('hidden', !v);
+    if (v) Voice.renderPanel();
+  },
+};
+$('btn-voice').onclick = () => {
+  $('btn-voice').blur();
+  if (!Voice.on && !Voice.starting) Voice.start();
+  else Voice.open(!Voice.panelOpen);
+};
+$('vp-close').onclick = () => Voice.open(false);
+$('vp-toggle').onclick = () => { if (Voice.on) { Voice.stop(); Voice.open(false); } else Voice.start(); };
+$('vp-list').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-vmute]'); if (m) { Voice.toggleMute(m.dataset.vmute); return; }
+  const r = e.target.closest('[data-vretry]'); if (r) Voice.retry(r.dataset.vretry);
+});
+addEventListener('pointerdown', (e) => {
+  if (Voice.panelOpen && !e.target.closest('#voice-panel, #btn-voice')) Voice.open(false);
+}, { capture: true });
+addEventListener('pagehide', () => Voice.stop());
+Voice.paint();
+
 // Handy im Spiel: Tasten/Wischen und Chat-Knopf wandern oben rechts in die Titelzeile,
 // Steuerungs-Erklärung und Rangliste starten eingeklappt. Am PC bleibt alles, wie es ist.
 let mobileArranged = false, homes = null;
@@ -983,7 +1321,7 @@ function arrangeMobile(game, entering) {
     const home = (el) => ({ el, parent: el.parentNode, next: el.nextSibling });
     homes = homes || [home($('chat-toggle')), home($('btn-mute')), home($('btn-afk')), home($('btn-quit'))];
     // Verlassen als ✕ ganz links vor dem Titel, Ton als Symbol links neben der Steuerungswahl
-    document.querySelector('header').prepend($('btn-quit'), $('btn-jazz'));
+    document.querySelector('header').prepend($('btn-quit'), $('btn-jazz'), $('btn-voice'));
     tools.append($('btn-afk'), $('btn-mute'), pick, $('chat-toggle'));
     const host = S.role === 'host', q = $('btn-quit');
     q.title = host ? 'Zurück zur Lobby' : 'Raum verlassen'; q.setAttribute('aria-label', q.title);
@@ -1013,6 +1351,10 @@ fitHeight();
 
 // ---------- Oberfläche ----------
 function show(screen) {
+  const was = ['start', 'lobby', 'game'].find((s) => !$('screen-' + s).classList.contains('hidden'));
+  $('btn-voice').classList.toggle('hidden', screen === 'start');
+  if (screen === 'start') Voice.open(false);
+  else if (was === 'start') Voice.greet();
   for (const s of ['start', 'lobby', 'game']) $('screen-' + s).classList.toggle('hidden', s !== screen);
   $('rank-start').classList.toggle('hidden', screen !== 'start');
   $('tech-start').classList.toggle('hidden', screen !== 'start');
@@ -1039,6 +1381,7 @@ async function hostRoom() {
   setBusy(true); startMsg('Raum wird erstellt …');
   try {
     S.role = 'host'; S.room = f.room; S.roomName = f.roomName; S.pw = f.pw; S.pwHash = await hashPw(f.room, f.pw);
+    S.vroster.clear(); S.vspk.clear();
     S.game = new Game();
     S.myId = 'host';
     S.game.addPlayer('host', f.name);
@@ -1071,6 +1414,7 @@ function onClientConnect(conn) {
       S.conns.set(pid, conn);
       conn.send({ t: 'welcome', id: pid });
       conn.send({ t: 'chatlog', list: Chat.log.slice(-20) });
+      conn.send(voiceRosterMsg());
       if (mergeMatches(m.matches)) { const msg = { t: 'matches', list: packMatches(loadMatches()) }; for (const c of S.conns.values()) c.send(msg); }
       else conn.send({ t: 'matches', list: packMatches(loadMatches()) });
       broadcastLobby();
@@ -1079,6 +1423,7 @@ function onClientConnect(conn) {
     if (m.t === 'rename') { renamePlayer(pid, m.name); return; }
     if (m.t === 'afk') { S.game.setAfk(pid, !!m.on); broadcastLobby(); return; }
     if (m.t === 'brk') { breakAction(pid, String(m.a)); return; }
+    if (m.t === 'vjoin' || m.t === 'vs') { hostVoice(pid, m); return; }
     if (m.t === 'chat') {
       const p = S.game.players.find((q) => q.id === pid);
       if (p) hostChat(p, m.text);
@@ -1093,6 +1438,7 @@ function onClientConnect(conn) {
     if (!pid) return;
     S.conns.delete(pid);
     S.game.removePlayer(pid);
+    if (S.vroster.delete(pid)) { S.vspk.delete(pid); broadcastVoice(); }
     pid = null;
     broadcastLobby();
     if (S.game.phase === 'lobby' && inGame()) enterLobby();
@@ -1163,6 +1509,10 @@ function onHostMessage(m) {
     Chat.add(m);
   } else if (m.t === 'chatlog') {
     Chat.reset(m.list);
+  } else if (m.t === 'vroster') {
+    Voice.setRoster(m);
+  } else if (m.t === 'vs') {
+    Voice.onSpeak(m);
   } else if (m.t === 'state') {
     S.view = m;
     if (m.phase !== 'lobby' && $('screen-game').classList.contains('hidden')) show('game');
@@ -1271,8 +1621,9 @@ function renderLobby(m) {
   if (me && document.activeElement !== $('my-name')) $('my-name').value = me.name;
   // Mitspieler sehen den Raumnamen so, wie der Gastgeber ihn geschrieben hat
   if (m.roomName && slug(m.roomName) === S.room) { S.roomName = m.roomName; $('lobby-room').textContent = '„' + S.roomName + '“'; if ($('inv-link')) updateInvite(); }
+  S.lastLobby = m;
   $('lobby-players').innerHTML = m.players.map((p) =>
-    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === 'host' ? ' <small>(Gastgeber)</small>' : ''}${p.id === S.myId ? ' <small>– du</small>' : ''}${p.afk ? ' <small class="afk-tag">💤 AFK</small>' : ''}</li>`).join('');
+    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === 'host' ? ' <small>(Gastgeber)</small>' : ''}${p.id === S.myId ? ' <small>– du</small>' : ''}${p.afk ? ' <small class="afk-tag">💤 AFK</small>' : ''}${Voice.tag(p.id)}</li>`).join('');
   S.lobbyPlayers = m.players.length;
   if (me) showAfk(!!me.afk);
   const isHost = S.role === 'host';
@@ -1284,13 +1635,15 @@ function renderLobby(m) {
 }
 
 function leave(reason) {
+  Voice.stop(true);
   if (S.role === 'host') {
     for (const c of S.conns.values()) c.close();
     S.hostNet && S.hostNet.close();
   } else if (S.conn) {
     const c = S.conn; S.conn = null; S.role = null; c.close();
   }
-  Object.assign(S, { role: null, game: null, hostNet: null, conns: new Map(), conn: null, view: null, myId: null });
+  Object.assign(S, { role: null, game: null, hostNet: null, conns: new Map(), conn: null, view: null, myId: null, lastLobby: null, vroster: new Map(), vspk: new Set() });
+  Voice.reset();
   S.disp.clear();
   Chat.reset([]);
   show('start');
@@ -1625,12 +1978,13 @@ $('map-pick').addEventListener('click', (e) => {
 // Alle Geräusche werden mit der Web Audio API erzeugt, es gibt keine Sounddateien.
 const Sound = (() => {
   let ac = null, master = null, noiseBuf = null;
-  let muted = false;
+  let muted = false, ducked = false;
   try { muted = localStorage.getItem('ff-mute') === '1'; } catch (e) {}
+  function level() { if (master) master.gain.setTargetAtTime(muted || ducked ? 0 : 0.5, ac.currentTime, 0.04); }
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+    ac = new AC(); master = ac.createGain(); master.gain.value = muted || ducked ? 0 : 0.5; master.connect(ac.destination);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
@@ -1676,9 +2030,11 @@ const Sound = (() => {
     get muted() { return muted; },
     toggle() {
       muted = !muted; try { localStorage.setItem('ff-mute', muted ? '1' : '0'); } catch (e) {}
-      init(); if (master) master.gain.value = muted ? 0 : 0.5;
+      init(); level();
       return muted;
     },
+    // Stumm, solange man selbst im Sprachchat spricht
+    duck(on) { ducked = !!on; level(); },
   };
 })();
 // Browser erlauben Ton erst nach einer Nutzeraktion
@@ -1695,7 +2051,7 @@ updateMuteBtn();
 // frei laufender Bass, Becken und Besen mit schwankendem Tempo, ein Saxofon mit wilden Phrasen und Quietschern,
 // ab und zu Klavier-Cluster. Unabhängig vom Ton-Knopf, jeder hört nur bei sich selbst.
 const Jazz = (() => {
-  let ac = null, bus = null, timer = null, on = false, noise = null;
+  let ac = null, bus = null, timer = null, on = false, noise = null, ducked = false;
   let next = 0, bpm = 170, beat = 0, bass = 55, sax = 330, phrase = 0, mood = 0.5;
   try { on = localStorage.getItem('ff-jazz') === '1'; } catch (e) {}
   const R = Math.random, pick = (a) => a[Math.floor(R() * a.length)];
@@ -1800,7 +2156,7 @@ const Jazz = (() => {
       const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4;
-    bus = ac.createGain(); bus.gain.setValueAtTime(0.0001, ac.currentTime); bus.gain.exponentialRampToValueAtTime(0.5, ac.currentTime + 1.5);
+    bus = ac.createGain(); bus.gain.setValueAtTime(0.0001, ac.currentTime); bus.gain.exponentialRampToValueAtTime(ducked ? 0.0001 : 0.5, ac.currentTime + 1.5);
     bus.connect(comp); comp.connect(ac.destination);
     next = ac.currentTime + 0.1; timer = setInterval(tick, 80); tick();
   }
@@ -1812,6 +2168,10 @@ const Jazz = (() => {
   return {
     get on() { return on; },
     resume() { if (on && !timer) start(); },
+    duck(d) {
+      ducked = !!d; if (!bus || !ac) return;
+      bus.gain.cancelScheduledValues(ac.currentTime); bus.gain.setTargetAtTime(ducked ? 0.0001 : 0.5, ac.currentTime, 0.04);
+    },
     toggle() {
       on = !on; try { localStorage.setItem('ff-jazz', on ? '1' : '0'); } catch (e) {}
       if (on) start(); else stop();
@@ -1893,7 +2253,7 @@ function draw(v, isHost) {
   // Anzeige oben
   const hud = v.players.map((p) =>
     `<span class="hud-p${p.alive || v.phase === 'lobby' ? '' : ' dead'}${p.id === S.myId ? ' me' : ''}"${p.id === S.myId ? ' title="Antippen, um deinen Namen zu ändern"' : ''}><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <b title="Siege in dieser Sitzung">🏆 ${p.score}</b>` +
-    (p.afk ? ' <small>💤 AFK</small>' : p.waiting ? ' <small>👀 ab nächster Runde</small>' : '') +
+    Voice.tag(p.id) + (p.afk ? ' <small>💤 AFK</small>' : p.waiting ? ' <small>👀 ab nächster Runde</small>' : '') +
     (p.id === S.myId ? ` <small>💣${p.bombs} 🔥${p.range} 👟${p.speed}${p.kick ? ' 🦶' : ''}${p.mega ? ' 🌟' + p.mega : ''}${p.pierce ? ' 💥' + p.pierce : ''}${p.shield ? ' 🛡️' : ''}${p.ghost ? ' 👻' + p.ghost : ''}${p.remote ? ' 🧨' + p.remote : ''}</small>` : '') + '</span>').join('');
   if (hud !== lastHud) { $('hud').innerHTML = hud; lastHud = hud; }
   // Andere Spieler im Raum oder neuer Name? Dann den Direktvergleich neu aufbauen
@@ -2119,6 +2479,7 @@ const HELP = [
   ['#stage', 'Das Spielfeld. Bei „Wischen“: irgendwo in eine Richtung wischen und den Finger liegen lassen, um zu laufen. Bomben legst du mit dem 💣-Knopf.'],
   ['.ctl-pick label', 'Handysteuerung: „Tasten“ zeigt ein Steuerkreuz, bei „Wischen“ wischst du irgendwo auf dem Bildschirm. Gilt nur für diesen Browser.'],
   ['#btn-mute', 'Schaltet Ton und Effekte an oder aus.'],
+  ['#btn-voice', 'Sprachchat: Einmal tippen schaltet ihn ein. Dein Mikrofon sendet dann nur, wenn du sprichst, und solange ist dein Spielton stumm. Nochmal tippen zeigt, wer dabei ist, und zum Ausschalten.'],
   ['#btn-afk', 'AFK (nicht am Platz): Du setzt aus, ab sofort und in allen weiteren Runden, bis du wieder da bist. Ausgesetzte Runden zählen nicht als Niederlage.'],
   ['#lobby-afk', 'AFK (nicht am Platz): Du setzt aus, bis du wieder da bist. Ausgesetzte Runden zählen nicht als Niederlage.'],
   ['.map-pick button', 'Karte: wie die festen Blöcke stehen. Karten mit 🎲 werden jede Runde neu gewürfelt, „Zufall“ nimmt jede Runde eine andere Karte.'],
