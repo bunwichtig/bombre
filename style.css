@@ -498,3 +498,121 @@ header { position: relative; }
   body.ingame header .jazz-btn { position: static; flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: .95rem; }
   body.ingame header .jazz-btn .lbl { display: none; }
 }
+
+/* Sprachchat-Knopf oben rechts, Fenster mit den Teilnehmern */
+.voice-btn { position: absolute; top: 0; right: 0; min-width: 0; padding: 6px 12px; font-size: .9rem; border-radius: 999px; }
+.voice-btn.hidden { display: none; }
+.voice-btn.on { background: #1f3a25; border-color: #7ee06a; color: #dff7d8; }
+.voice-btn.talk { background: #7ee06a; color: #10131c; box-shadow: 0 0 0 3px rgba(126, 224, 106, .35); }
+.voice-btn.busy { opacity: .7; }
+.voice-btn.blink { animation: voice-blink .7s ease-in-out infinite; }
+@keyframes voice-blink { 50% { background: var(--accent); border-color: var(--accent); color: #10131c; box-shadow: 0 0 0 5px rgba(255, 138, 61, .35); } }
+@media (prefers-reduced-motion: reduce) { .voice-btn.blink { animation-duration: 1.4s; } }
+@media (max-width: 520px) { .voice-btn .lbl { display: none; } .voice-btn { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; font-size: 1.1rem; } .voice-btn.hidden { display: none; } }
+@media (max-width: 860px) {
+  body.ingame header .voice-btn { position: static; flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: .95rem; }
+  body.ingame header .voice-btn.hidden { display: none; }
+  body.ingame header .voice-btn .lbl { display: none; }
+}
+.voice-audio { display: none; }
+.vtag { font-size: .85em; }
+.vtag.spk { display: inline-block; animation: vtag-spk .5s ease-in-out infinite alternate; }
+@keyframes vtag-spk { to { transform: scale(1.25); } }
+.voice-panel { position: fixed; top: 64px; right: 12px; z-index: 40; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 80px); overflow: auto; margin: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.voice-panel.hidden { display: none; }
+.voice-panel #vp-toggle { width: 100%; margin-top: 10px; }
+.vp-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.vp-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vp-list li.off { opacity: .6; }
+.vp-list li small { color: var(--muted); }
+.vp-act { margin-left: auto; display: flex; gap: 6px; }
+.vp-act button { min-width: 0; padding: 4px 10px; font-size: .85rem; }
+.vp-act .vmute.on { border-color: #ff5c8a; color: #ffb3c6; }
+.vp-meter { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin: 6px 0 4px; }
+.vp-meter.hidden { display: none; }
+.vp-meter i { display: block; height: 100%; width: calc(var(--lv, 0) * 100%); background: var(--muted); transition: width .05s linear; }
+.vp-meter.talk i { background: #7ee06a; }
+.voice-panel .gs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.voice-panel .gs-x { flex: none; min-width: 0 !important; width: 32px !important; height: 32px; padding: 0; border-radius: 50%; }
+.voice-panel #vp-state { margin: 0 0 6px; }
+
+/* ---------- Lobby 1.5: Menü oben, heller Raum, Spielmodus eingeklappt, Einladen klein, alles etwas kleiner ---------- */
+.lobby { max-width: 420px; gap: 10px; }
+.lobby .lcard { padding: 12px 14px; }
+#screen-lobby h2 { font-size: 1rem; margin: 0; }
+#screen-lobby label { font-size: .78rem; margin-bottom: 7px; }
+#screen-lobby .note { font-size: .76rem; }
+#screen-lobby button { font-size: .86rem; }
+#screen-lobby .chat-log { font-size: .88rem; }
+
+/* Menü oben: klebt beim Scrollen am oberen Rand */
+.lobby-nav { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; gap: 4px; padding: 5px;
+  background: rgba(20, 22, 31, .92); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 999px; }
+.lobby-nav .nav-tab { min-width: 0; flex: 1; padding: 6px 10px; border-radius: 999px; background: transparent; color: var(--muted); border: 0; font-weight: 500; }
+.lobby-nav .nav-tab.on { background: var(--text); color: #171a24; font-weight: 600; }
+.lobby-nav .nav-tab:not(.on):hover { color: var(--text); }
+.lobby-nav .nav-inv { flex: none; min-width: 0; padding: 5px 10px; border-radius: 999px; background: transparent; color: var(--muted); border: 1px solid var(--border); font-size: .76rem !important; font-weight: 400; }
+.lobby-nav .nav-inv:hover { color: var(--text); border-color: var(--accent2); }
+
+/* Der Raum: helle Karte, damit Raum und Mitspieler sofort ins Auge fallen */
+.lobby .room-card { background: #eef1f8; color: #1b1e2b; border-color: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.room-card .room-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+#screen-lobby .room-card h2 { font-size: 1.15rem; color: #1b1e2b; }
+.room-card #lobby-room { color: #c8560f; }
+.room-count { flex: none; padding: 2px 9px; border-radius: 999px; background: #dde2ee; color: #4a5166; font-size: .76rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.room-card #lobby-players { display: flex; flex-direction: column; gap: 6px; margin: 0 0 4px; }
+.room-card #lobby-players li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border: 1px solid #dfe3ee; border-left: 5px solid var(--pc, #999);
+  border-radius: 9px; background: #fff; color: #1b1e2b; font-size: .95rem; }
+.room-card #lobby-players li.me { background: #fffaf3; border-color: #f4dcc6; border-left-color: var(--pc, #999); }
+.room-card #lobby-players li.afk { opacity: .6; }
+.room-card #lobby-players .dot { width: 14px; height: 14px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,.12); }
+.room-card .pname { font-weight: 600; }
+.room-card .ptag { padding: 1px 7px; border-radius: 999px; background: #e7eaf2; color: #4a5166; font-size: .72rem; font-weight: 500; }
+.room-card .ptag.du { background: #ffe3cc; color: #9a4208; }
+.room-card .ptag.host { background: #fff1c2; color: #7a5a00; }
+.room-card .ptag.afk-tag { background: #e3e6ee; color: #5d6478; }
+.room-card #lobby-players li > .ptag:first-of-type { margin-left: auto; }
+.room-card .msg, .room-card #lobby-hint { color: #2b6f95; font-size: .8rem; margin: 8px 0 0; }
+.room-card .start-row { margin-top: 8px; }
+.room-card .start-row:has(#btn-start.hidden) { display: none; }
+.room-card #btn-start { width: 100%; }
+.room-card .room-me { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #dde2ee; }
+.room-card .name-form { flex: 1; margin: 0; }
+.room-card label { color: #5d6478; }
+.room-card input { background: #fff; color: #1b1e2b; border-color: #cfd5e3; }
+.room-card button.secondary { background: #fff; color: #1b1e2b; border-color: #cfd5e3; }
+.room-card button.secondary:hover { border-color: #8a93a8; }
+.room-card .afk-btn { flex: none; min-width: 0; padding: 7px 10px; }
+.room-card .afk-btn.on { background: #ffe9a8; border-color: #e0b94a; }
+.room-card .vtag { margin-left: -2px; }
+
+/* Spielmodus: eingeklappt, die Überschrift zeigt die aktuelle Wahl */
+.lobby .mode-card { margin: 0; color: var(--text); }
+.mode-card > summary { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; list-style: none; cursor: pointer; }
+.mode-card > summary::-webkit-details-marker { display: none; }
+.mode-card > summary::after { content: '▸'; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.mode-card[open] > summary::after { transform: rotate(90deg); }
+.mode-sum { color: var(--muted); font-size: .76rem; font-weight: 400; }
+.mode-card .settings { margin-top: 10px; }
+
+/* Einladen: schmale, unauffällige Zeile ganz unten */
+.lobby .invite-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 10px; opacity: .75; }
+.lobby .invite-mini:hover, .lobby .invite-mini:focus-within { opacity: 1; }
+.invite-mini .inv-lbl { color: var(--muted); font-size: .74rem; }
+.invite-mini #inv-link { flex: 1; min-width: 120px; padding: 4px 8px; font-size: .72rem; color: var(--muted); }
+.invite-mini button { min-width: 0; padding: 4px 9px; font-size: .74rem !important; }
+#screen-lobby .invite-mini .inv-pw { display: flex; align-items: center; gap: 4px; margin: 0; font-size: .72rem; }
+#screen-lobby .invite-mini #inv-msg { flex-basis: 100%; margin: 0; font-size: .68rem; }
+.lobby .leave-row button { padding: 7px 12px; }
+.mode-card > summary { flex-wrap: nowrap; }
+.mode-card > summary h2 { flex: none; }
+.mode-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-card > summary::after { flex: none; }
+.invite-mini #inv-link { flex: 1 1 140px; width: auto; }
+.invite-mini button { flex: none; width: auto; }
+.room-card .room-me { flex-wrap: wrap; }
+.room-card .name-form { flex: 1 1 200px; }
+.room-card .inv-row { flex-wrap: nowrap; }
+.room-card .inv-row input { flex: 1; min-width: 0; }
+.room-card .inv-row button { flex: none; }
+.room-card .inv-row input, .room-card .inv-row button, .room-card .afk-btn { height: 34px; padding-top: 0; padding-bottom: 0; }

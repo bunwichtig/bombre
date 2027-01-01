@@ -10,6 +10,7 @@
 <main id="app">
   <header>
     <button id="btn-jazz" type="button" class="secondary jazz-btn" aria-pressed="false"></button>
+    <button id="btn-voice" type="button" class="secondary voice-btn hidden" aria-pressed="false"></button>
     <h1 title="Im Spiel: antippen, um den Einladungslink zu teilen">Bomb<span class="re">Re</span></h1>
     <p class="sub">Bomben legen, Kisten sprengen, als Letzter stehen bleiben. Für 2 bis 6 Spieler.</p>
     <div id="head-tools" class="head-tools"></div>
@@ -67,6 +68,9 @@
         <h3>6. Rangliste und Einstellungen</h3>
         <p>Rangliste, Name, zuletzt benutzter Raum mit Passwort und Lobby-Einstellungen liegen im <code>localStorage</code> deines Browsers, also nur auf deinem Gerät. Beim Beitreten tauschen die Browser ihre Ranglisten aus und führen sie zusammen. So haben alle denselben Stand, ganz ohne Datenbank.</p>
 
+        <h3>7. Sprachchat</h3>
+        <p>Der Sprachchat ist anfangs aus. Wer ihn einschaltet, bekommt eine zweite PeerJS-Kennung nur für die Sprache. Der Gastgeber schickt diese Kennungen nur an Spieler mit dem richtigen Passwort, und Anrufe von anderen Kennungen werden abgelehnt. Die Sprache läuft dann direkt von jedem zu jedem, nicht über den Gastgeber, als verschlüsselter WebRTC-Audioanruf (Opus-Codec, SRTP). Das Mikrofon sendet nur, wenn es Sprache hört (Sprachaktivierung über die Web Audio API), und solange ist bei dir der Spielton stumm. Klappt die direkte Verbindung nicht, versucht es PeerJS über seine kostenlosen TURN-Server. Geht auch das nicht, zeigt das Spiel einen Hinweis.</p>
+
         <h3>Zum Weiterlesen</h3>
         <ul class="links">
           <li><a href="https://github.com/bunwichtig/bombermannre" target="_blank" rel="noopener">Quelltext von BombRe auf GitHub</a></li>
@@ -74,6 +78,7 @@
           <li><a href="https://peerjs.com/" target="_blank" rel="noopener">PeerJS: Vermittlung und einfache WebRTC-Verbindungen</a></li>
           <li><a href="https://developer.mozilla.org/de/docs/Web/API/WebRTC_API" target="_blank" rel="noopener">WebRTC bei MDN</a></li>
           <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Protocols" target="_blank" rel="noopener">STUN, TURN und NAT: wie Browser sich durch Router finden (MDN)</a></li>
+          <li><a href="https://developer.mozilla.org/de/docs/Web/API/MediaDevices/getUserMedia" target="_blank" rel="noopener">getUserMedia: Mikrofon im Browser (MDN)</a></li>
           <li><a href="https://developer.mozilla.org/de/docs/Web/API/RTCDataChannel" target="_blank" rel="noopener">RTCDataChannel: der Datenkanal fürs Spiel (MDN)</a></li>
           <li><a href="https://gabrielgambetta.com/client-server-game-architecture.html" target="_blank" rel="noopener">Gabriel Gambetta: autoritativer Host in Mehrspielerspielen (englisch)</a></li>
           <li><a href="https://developer.mozilla.org/de/docs/Web/API/SubtleCrypto/digest" target="_blank" rel="noopener">SHA-256 im Browser: SubtleCrypto.digest (MDN)</a></li>
@@ -82,34 +87,34 @@
         </ul>
       </div>
     </details>
-    <nav class="ver-pick" aria-label="Version wählen">Version: <b>1.4 (aktuell)</b> <a href="v1.0/">1.0</a> <a href="v1/">V1 (Archiv)</a></nav>
+    <nav class="ver-pick" aria-label="Version wählen">Version: <b>1.5 (aktuell)</b> <a href="v1.0/">1.0</a> <a href="v1/">V1 (Archiv)</a></nav>
   </section>
 
   <!-- Lobby -->
   <section id="screen-lobby" class="lobby hidden">
-    <div class="panel lcard lcard-chat"><div id="chat-slot-lobby"></div></div>
-    <div class="panel lcard">
-      <h2>Raum <span id="lobby-room"></span></h2>
+    <nav class="lobby-nav" aria-label="Lobby-Bereiche">
+      <button type="button" class="nav-tab on" data-go="lobby-top">🏠 Lobby</button>
+      <button type="button" class="nav-tab" data-go="lobby-rank">🏆 Rangliste</button>
+      <button id="btn-copy-nav" type="button" class="nav-inv" title="Einladungslink kopieren">🔗 Einladen</button>
+    </nav>
+    <div id="lobby-top" class="panel lcard room-card">
+      <div class="room-head"><h2>Raum <span id="lobby-room"></span></h2><span id="lobby-count" class="room-count"></span></div>
       <ul id="lobby-players"></ul>
-      <button id="lobby-afk" type="button" class="secondary afk-btn" aria-pressed="false">💤 AFK (aussetzen)</button>
-      <form id="name-form" class="name-form" autocomplete="off">
-        <label for="my-name">Dein Name</label>
-        <div class="inv-row"><input id="my-name" maxlength="12" spellcheck="false"><button type="submit" class="secondary">Ändern</button></div>
-      </form>
-    </div>
-    <div class="panel lcard invite">
-      <h2>🔗 Einladen</h2>
-      <label for="inv-link">Einladungslink zum Teilen</label>
-      <div class="inv-row">
-        <input id="inv-link" readonly>
-        <button id="btn-copy" type="button">Kopieren</button>
-        <button id="btn-share" type="button" class="secondary hidden">Teilen</button>
+      <p id="lobby-hint" class="msg"></p>
+      <div class="row start-row">
+        <button id="btn-start" class="hidden">Spiel starten</button>
       </div>
-      <label class="inv-pw"><input type="checkbox" id="inv-pw" checked> Passwort im Link mitschicken</label>
-      <p id="inv-msg" class="note" role="status">Wer den Link öffnet, muss nur noch einen Namen eingeben und beitreten.</p>
+      <div class="room-me">
+        <form id="name-form" class="name-form" autocomplete="off">
+          <label for="my-name">Dein Name</label>
+          <div class="inv-row"><input id="my-name" maxlength="12" spellcheck="false"><button type="submit" class="secondary">Ändern</button></div>
+        </form>
+        <button id="lobby-afk" type="button" class="secondary afk-btn" aria-pressed="false">💤 AFK (aussetzen)</button>
+      </div>
     </div>
-    <div class="panel lcard">
-    <h2>🎮 Spielmodus</h2>
+    <div class="panel lcard lcard-chat"><div id="chat-slot-lobby"></div></div>
+    <details id="mode-fold" class="panel lcard mode-card">
+      <summary><h2>🎮 Spielmodus</h2><span id="mode-sum" class="mode-sum"></span></summary>
     <form id="settings" class="settings" onsubmit="return false">
       <div class="mode-pick" role="radiogroup" aria-label="Spielmodus">
         <label><input type="radio" name="mode" value="klassisch" checked><span>Klassisch</span></label>
@@ -177,14 +182,18 @@
       </div>
       <p id="settings-note" class="note"></p>
     </form>
-    <p id="lobby-hint" class="msg"></p>
-    <div class="row">
-      <button id="btn-start" class="hidden">Spiel starten</button>
-    </div>
-    </div>
-    <div class="panel lcard">
+    </details>
+    <div id="lobby-rank" class="panel lcard">
       <h2 class="rank-title">🏆 Rangliste</h2>
       <div class="ranking"></div>
+    </div>
+    <div class="invite invite-mini">
+      <span class="inv-lbl">🔗 Einladen</span>
+      <input id="inv-link" readonly aria-label="Einladungslink zum Teilen">
+      <button id="btn-copy" type="button" class="secondary">Kopieren</button>
+      <button id="btn-share" type="button" class="secondary hidden">Teilen</button>
+      <label class="inv-pw"><input type="checkbox" id="inv-pw" checked> mit Passwort</label>
+      <p id="inv-msg" class="note" role="status"></p>
     </div>
     <div class="row center leave-row"><button id="btn-leave" class="secondary">Verlassen</button></div>
   </section>
@@ -242,11 +251,18 @@
     <p id="gs-note" class="note"></p>
     <div id="gs-slot"></div>
   </div>
+  <div id="voice-panel" class="panel voice-panel hidden" role="dialog" aria-label="Sprachchat">
+    <div class="gs-head"><b>🎙️ Sprachchat</b><button id="vp-close" type="button" class="secondary gs-x" aria-label="Schließen">✕</button></div>
+    <p id="vp-state" class="note"></p>
+    <div id="vp-meter" class="vp-meter hidden" aria-hidden="true"><i></i></div>
+    <ul id="vp-list" class="vp-list"></ul>
+    <button id="vp-toggle" type="button"></button>
+  </div>
   <div id="update-bar" class="update-bar hidden" role="status">
     <span>Es gibt eine neue Version von BombRe.</span>
     <button id="btn-update" type="button">Jetzt laden</button>
   </div>
-  <p class="ver">Version 1.4 <span class="build">· __VERSION__</span></p>
+  <p class="ver">Version 1.5 <span class="build">· __VERSION__</span></p>
   <!-- Chat: wird je nach Bildschirm in die Lobby oder neben das Spielfeld gehängt -->
   <div id="chat" class="chat hidden">
     <div class="chat-grip" aria-hidden="true"></div>
