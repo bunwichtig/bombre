@@ -1950,7 +1950,8 @@ function showAfk(on) {
   $('btn-afk').innerHTML = on ? '🙋<span class="lbl"> Wieder da</span>' : '💤<span class="lbl"> AFK</span>';
   $('btn-afk').title = on ? 'Du bist AFK und setzt aus. Antippen, wenn du wieder mitspielst.' : 'AFK: aussetzen, ohne zu verlieren';
   $('btn-afk').setAttribute('aria-label', $('btn-afk').title);
-  $('lobby-afk').textContent = on ? '💤 Du bist AFK – wieder mitspielen' : '💤 AFK (aussetzen)';
+  $('lobby-afk').innerHTML = on ? '🙋<span class="lbl"> Wieder mitspielen</span>' : '💤 AFK<span class="lbl"> (aussetzen)</span>';
+  $('lobby-afk').title = on ? 'Du bist AFK. Antippen, wenn du wieder mitspielst.' : 'AFK: aussetzen, ohne zu verlieren';
 }
 function toggleAfk() {
   const on = !S.afk;

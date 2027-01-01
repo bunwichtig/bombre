@@ -658,3 +658,9 @@ header { position: relative; }
 .room-card .inv-row input { margin: 0; }
 .room-card .room-me { align-items: flex-end; }
 .room-card #lobby-afk { margin: 0; }
+/* Handy: alle drei passen in eine Zeile */
+@media (max-width: 520px) {
+  .room-card .room-me { flex-wrap: nowrap; }
+  .room-card .name-form { flex: 1 1 auto; min-width: 0; }
+  .room-card #lobby-afk .lbl { display: none; }
+}
