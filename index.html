@@ -98,7 +98,7 @@
       <button id="btn-copy-nav" type="button" class="nav-inv" title="Einladungslink kopieren">🔗 Einladen</button>
     </nav>
     <div id="lobby-top" class="panel lcard room-card">
-      <div class="room-head"><h2>Raum <span id="lobby-room"></span></h2><span id="lobby-count" class="room-count"></span></div>
+      <div class="room-head"><h2>Raum <span id="lobby-room"></span></h2><span id="lobby-count" class="room-count"></span><span id="voice-slot-lobby" class="voice-slot"></span></div>
       <ul id="lobby-players"></ul>
       <p id="lobby-hint" class="msg"></p>
       <div class="row start-row">
@@ -213,7 +213,7 @@
         <div class="board"></div>
       </aside>
       <div class="game-main">
-        <div id="hud"></div>
+        <div class="hud-row"><span id="voice-slot-game" class="voice-slot"></span><div id="hud"></div></div>
         <div class="ctl-pick" role="radiogroup" aria-label="Handysteuerung">
           <span class="ctl-lbl">📱 Steuerung <small>(gilt für diesen Browser)</small></span>
           <label><input type="radio" name="ctl" value="tasten" checked><span>Tasten</span></label>

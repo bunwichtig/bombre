@@ -616,3 +616,40 @@ header { position: relative; }
 .room-card .inv-row input { flex: 1; min-width: 0; }
 .room-card .inv-row button { flex: none; }
 .room-card .inv-row input, .room-card .inv-row button, .room-card .afk-btn { height: 34px; padding-top: 0; padding-bottom: 0; }
+
+/* ---------- 1.5: Raumkarte gedämpfter, am PC breiter; Sprachknopf bei Raum und Spielern ---------- */
+.lobby .room-card { background: #c9d1e1; border-color: #dde3ef; box-shadow: 0 6px 22px rgba(0, 0, 0, .35); }
+.room-card .room-count { background: #b6bfd2; color: #3b4257; }
+.room-card #lobby-players li { background: #dde2ec; border-color: #c2cadb; }
+.room-card #lobby-players li.me { background: #e6dccf; border-color: #d2c3b0; }
+.room-card #lobby-players .dot { box-shadow: 0 0 0 2px #dde2ec, 0 0 0 3px rgba(0,0,0,.15); }
+.room-card .ptag { background: #c9d0de; }
+.room-card .ptag.du { background: #efc9a8; }
+.room-card .ptag.host { background: #ecd995; }
+.room-card .room-me { border-top-color: #b6bfd2; }
+.room-card input, .room-card button.secondary { background: #e3e7ef; border-color: #b3bccf; }
+@media (min-width: 861px) { .lobby { max-width: 600px; } }
+
+.voice-slot:empty { display: none; }
+.voice-slot .voice-btn { position: static; flex: none; }
+.room-head .voice-slot { margin-left: auto; align-self: center; }
+.room-head { justify-content: flex-start; align-items: center; }
+.room-head .voice-btn { padding: 5px 12px; font-size: .84rem; background: #1f2230; color: #eef0f6; border-color: #1f2230; }
+.room-head .voice-btn .lbl { display: inline; }
+@media (max-width: 520px) { .room-head .voice-btn { width: auto; height: auto; padding: 5px 10px; display: inline-block; } }
+.room-head .voice-btn.on { background: #1f3a25; border-color: #3f9a45; color: #dff7d8; }
+.room-head .voice-btn.talk { background: #4cc04a; border-color: #4cc04a; color: #10131c; }
+.room-head .voice-btn.hidden, .hud-row .voice-btn.hidden { display: none; }
+.room-head { flex-wrap: wrap; }
+
+.hud-row { grid-area: hud; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.hud-row #hud { margin-bottom: 0; }
+.hud-row .voice-btn { padding: 4px 12px; font-size: .88rem; border: 2px solid var(--accent2); color: var(--text); background: rgba(61, 198, 255, .12); }
+.hud-row .voice-btn.on { border-color: #7ee06a; background: #1f3a25; }
+.hud-row .voice-btn.talk { background: #7ee06a; color: #10131c; }
+@media (max-width: 860px) {
+  .hud-row { margin-bottom: 4px; gap: 6px; }
+  .hud-row .voice-btn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; font-size: 1.05rem; border-radius: 50%; }
+  .hud-row .voice-btn .lbl { display: none; }
+  body.ingame.ctl-wischen .hud-row { touch-action: none; }
+}
