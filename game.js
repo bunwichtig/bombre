@@ -1321,7 +1321,7 @@ function arrangeMobile(game, entering) {
     const home = (el) => ({ el, parent: el.parentNode, next: el.nextSibling });
     homes = homes || [home($('chat-toggle')), home($('btn-mute')), home($('btn-afk')), home($('btn-quit'))];
     // Verlassen als ✕ ganz links vor dem Titel, Ton als Symbol links neben der Steuerungswahl
-    document.querySelector('header').prepend($('btn-quit'), $('btn-jazz'), $('btn-voice'));
+    document.querySelector('header').prepend($('btn-quit'), $('btn-jazz'));
     tools.append($('btn-afk'), $('btn-mute'), pick, $('chat-toggle'));
     const host = S.role === 'host', q = $('btn-quit');
     q.title = host ? 'Zurück zur Lobby' : 'Raum verlassen'; q.setAttribute('aria-label', q.title);
@@ -1353,6 +1353,9 @@ fitHeight();
 function show(screen) {
   const was = ['start', 'lobby', 'game'].find((s) => !$('screen-' + s).classList.contains('hidden'));
   $('btn-voice').classList.toggle('hidden', screen === 'start');
+  // Sprachknopf sitzt dort, wo die Leute sind: in der Lobby in der Raumkarte, im Spiel vor der Spieleranzeige
+  if (screen === 'start') $('btn-jazz').after($('btn-voice'));
+  else $('voice-slot-' + screen).append($('btn-voice'));
   if (screen === 'start') Voice.open(false);
   else if (was === 'start') Voice.greet();
   for (const s of ['start', 'lobby', 'game']) $('screen-' + s).classList.toggle('hidden', s !== screen);
@@ -1901,7 +1904,7 @@ $('in-name').value = saved('ff-name') || randomName();
 $('in-room').value = saved('ff-room') || randomRoom();
 $('in-pass').value = saved('ff-pass') || randomPassword();
 $('btn-random').onclick = () => {
-  $('in-name').value = randomName();
+  // Der eigene Name bleibt, gewürfelt werden nur Raum und Passwort
   $('in-room').value = randomRoom();
   $('in-pass').value = randomPassword();
 };
@@ -1947,7 +1950,8 @@ function showAfk(on) {
   $('btn-afk').innerHTML = on ? '🙋<span class="lbl"> Wieder da</span>' : '💤<span class="lbl"> AFK</span>';
   $('btn-afk').title = on ? 'Du bist AFK und setzt aus. Antippen, wenn du wieder mitspielst.' : 'AFK: aussetzen, ohne zu verlieren';
   $('btn-afk').setAttribute('aria-label', $('btn-afk').title);
-  $('lobby-afk').textContent = on ? '💤 Du bist AFK – wieder mitspielen' : '💤 AFK (aussetzen)';
+  $('lobby-afk').innerHTML = on ? '🙋<span class="lbl"> Wieder mitspielen</span>' : '💤 AFK<span class="lbl"> (aussetzen)</span>';
+  $('lobby-afk').title = on ? 'Du bist AFK. Antippen, wenn du wieder mitspielst.' : 'AFK: aussetzen, ohne zu verlieren';
 }
 function toggleAfk() {
   const on = !S.afk;

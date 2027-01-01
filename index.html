@@ -21,7 +21,7 @@
     <label>Dein Name <input id="in-name" maxlength="12" autocomplete="nickname" placeholder="z. B. Dave"></label>
     <label>Raumname <input id="in-room" maxlength="24" autocomplete="off" placeholder="z. B. kumpelrunde"></label>
     <label>Passwort <input id="in-pass" type="text" maxlength="40" autocomplete="off" spellcheck="false"></label>
-    <button id="btn-random" type="button" class="secondary dice-btn" title="Neuen Namen, Raum und Passwort würfeln">🎲 Zufällig</button>
+    <button id="btn-random" type="button" class="secondary dice-btn" title="Neuen Raum und neues Passwort würfeln (dein Name bleibt)">🎲 Zufällig</button>
     <div class="row">
       <button id="btn-host">Raum erstellen</button>
       <button id="btn-join" class="secondary">Raum beitreten</button>
@@ -87,7 +87,7 @@
         </ul>
       </div>
     </details>
-    <nav class="ver-pick" aria-label="Version wählen">Version: <b>1.5 (aktuell)</b> <a href="v1.0/">1.0</a> <a href="v1/">V1 (Archiv)</a></nav>
+    <nav class="ver-pick" aria-label="Version wählen">Version: <b>1.5.1 (aktuell)</b> <a href="v1.0/">1.0</a> <a href="v1/">V1 (Archiv)</a></nav>
   </section>
 
   <!-- Lobby -->
@@ -98,7 +98,7 @@
       <button id="btn-copy-nav" type="button" class="nav-inv" title="Einladungslink kopieren">🔗 Einladen</button>
     </nav>
     <div id="lobby-top" class="panel lcard room-card">
-      <div class="room-head"><h2>Raum <span id="lobby-room"></span></h2><span id="lobby-count" class="room-count"></span></div>
+      <div class="room-head"><h2>Raum <span id="lobby-room"></span></h2><span id="lobby-count" class="room-count"></span><span id="voice-slot-lobby" class="voice-slot"></span></div>
       <ul id="lobby-players"></ul>
       <p id="lobby-hint" class="msg"></p>
       <div class="row start-row">
@@ -109,7 +109,7 @@
           <label for="my-name">Dein Name</label>
           <div class="inv-row"><input id="my-name" maxlength="12" spellcheck="false"><button type="submit" class="secondary">Ändern</button></div>
         </form>
-        <button id="lobby-afk" type="button" class="secondary afk-btn" aria-pressed="false">💤 AFK (aussetzen)</button>
+        <button id="lobby-afk" type="button" class="secondary afk-btn" aria-pressed="false">💤 AFK<span class="lbl"> (aussetzen)</span></button>
       </div>
     </div>
     <div class="panel lcard lcard-chat"><div id="chat-slot-lobby"></div></div>
@@ -213,7 +213,7 @@
         <div class="board"></div>
       </aside>
       <div class="game-main">
-        <div id="hud"></div>
+        <div class="hud-row"><span id="voice-slot-game" class="voice-slot"></span><div id="hud"></div></div>
         <div class="ctl-pick" role="radiogroup" aria-label="Handysteuerung">
           <span class="ctl-lbl">📱 Steuerung <small>(gilt für diesen Browser)</small></span>
           <label><input type="radio" name="ctl" value="tasten" checked><span>Tasten</span></label>
@@ -262,7 +262,7 @@
     <span>Es gibt eine neue Version von BombRe.</span>
     <button id="btn-update" type="button">Jetzt laden</button>
   </div>
-  <p class="ver">Version 1.5 <span class="build">· __VERSION__</span></p>
+  <p class="ver">Version 1.5.1 <span class="build">· __VERSION__</span></p>
   <!-- Chat: wird je nach Bildschirm in die Lobby oder neben das Spielfeld gehängt -->
   <div id="chat" class="chat hidden">
     <div class="chat-grip" aria-hidden="true"></div>
