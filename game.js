@@ -1221,7 +1221,7 @@ const Voice = {
       const thr = Math.max(Voice.floor + 12, -50);
       if (db > thr) Voice.lastVoice = now;
       Voice.level = Math.max(0, Math.min(1, (db + 70) / 50));
-      const talk = now - Voice.lastVoice < 700; // nach dem letzten Laut noch kurz offen lassen
+      const talk = now - Voice.lastVoice < 350; // nach dem letzten Laut noch kurz offen lassen (0,35 s)
       if (talk !== Voice.talking) Voice.setTalking(talk);
       if (Voice.panelOpen) Voice.meter();
     }, 40);
