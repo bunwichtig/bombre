@@ -1060,10 +1060,9 @@ const Voice = {
     const others = [...Voice.roster.keys()].filter((id) => id !== S.myId).length;
     if (!others) Voice.note('Sprachchat an. Sobald jemand anderes ihn einschaltet, hört ihr euch.');
     Voice.paint();
-    // Kurz aufleuchten und den Regler zeigen, das Fenster geht von selbst wieder zu
+    // Kurz aufleuchten. Regler und Mitspieler gibt es nur über das ▾ am Knopf.
     const b = $('btn-voice'); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
     setTimeout(() => b.classList.remove('flash'), 750);
-    Voice.open(true, true);
   },
   stop(silent) {
     if (Voice.on && !silent) Voice.send({ t: 'vjoin', pid: null });
