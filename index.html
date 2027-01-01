@@ -115,6 +115,73 @@
     <div class="panel lcard lcard-chat"><div id="chat-slot-lobby"></div></div>
     <details id="mode-fold" class="panel lcard mode-card">
       <summary><h2>🎮 Spielmodus</h2><span id="mode-sum" class="mode-sum"></span></summary>
+    <form id="settings" class="settings" onsubmit="return false">
+      <div class="mode-pick" role="radiogroup" aria-label="Spielmodus">
+        <label><input type="radio" name="mode" value="klassisch" checked><span>Klassisch</span></label>
+        <label><input type="radio" name="mode" value="individuell"><span>Individuell</span></label>
+      </div>
+      <p id="mode-note" class="note"></p>
+      <label>Feldgröße
+        <select name="size">
+          <option value="auto">Automatisch (nach Spielerzahl)</option>
+          <option value="klein">Klein (11 × 9)</option>
+          <option value="mittel">Mittel (15 × 13)</option>
+          <option value="gross">Groß (19 × 15)</option>
+          <option value="riesig">Riesig (23 × 17)</option>
+        </select>
+      </label>
+      <label>Pause vor jeder Runde (Countdown): <b id="set-pause-val">4 s</b>
+        <input name="pause" type="range" min="2" max="10" step="1" value="4">
+      </label>
+      <label>Zwischen den Runden
+        <select name="next">
+          <option value="zeit">Geht nach einer Zeit von selbst weiter</option>
+          <option value="alle">Alle müssen bestätigen</option>
+        </select>
+      </label>
+      <label id="set-wait">Zeit bis zur nächsten Runde: <b id="set-wait-val">10 s</b>
+        <input name="wait" type="range" min="3" max="60" step="1" value="10">
+      </label>
+      <div id="set-indiv">
+      <label>Spielvariante
+        <select name="variant">
+          <option value="klassisch">Klassisch</option>
+          <option value="schrumpf">Schrumpfendes Feld (ab 2:00 fallen Blöcke)</option>
+        </select>
+      </label>
+      <label>Power-up-Chance pro Kiste: <b id="set-items-val">30 %</b>
+        <input name="items" type="range" min="0" max="100" step="5" value="30">
+      </label>
+      <label>Anteil Mega-Items (🌟 💥 🛡️ 👻 🧨) an den Power-ups: <b id="set-mega-val">10 %</b>
+        <input name="mega" type="range" min="0" max="100" step="5" value="10">
+      </label>
+      <details class="mega-detail">
+        <summary>Mega-Items einzeln einstellen</summary>
+        <p class="note">Gewichtung untereinander. 0 schaltet ein Item ab. Gleiche Werte bedeuten gleich häufig.</p>
+          <label>🌟 Megafeuer: <b id="w-mega"></b>
+            <input name="w_mega" type="range" min="0" max="100" step="5" value="100">
+          </label>
+          <label>💥 Durchschlag: <b id="w-pierce"></b>
+            <input name="w_pierce" type="range" min="0" max="100" step="5" value="100">
+          </label>
+          <label>🛡️ Schild: <b id="w-shield"></b>
+            <input name="w_shield" type="range" min="0" max="100" step="5" value="100">
+          </label>
+          <label>👻 Geist: <b id="w-ghost"></b>
+            <input name="w_ghost" type="range" min="0" max="100" step="5" value="100">
+          </label>
+          <label>🧨 Fernzünder: <b id="w-remote"></b>
+            <input name="w_remote" type="range" min="0" max="100" step="5" value="100">
+          </label>
+      </details>
+      </div>
+      <div class="map-sec">
+        <span class="map-lbl">Karte <small>(🎲 = jede Runde neu gewürfelt)</small></span>
+        <div id="map-pick" class="map-pick" role="group" aria-label="Karte"></div>
+        <input type="hidden" name="map" value="klassisch">
+      </div>
+      <p id="settings-note" class="note"></p>
+    </form>
     </details>
     <div id="lobby-rank" class="panel lcard">
       <h2 class="rank-title">🏆 Rangliste</h2>

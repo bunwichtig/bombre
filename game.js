@@ -1544,21 +1544,41 @@ function inviteLink() {
 function updateInvite() {
   $('inv-link').value = inviteLink();
   $('inv-msg').textContent = $('inv-pw').checked
-    ? 'Der Link enthält das Passwort. Schick ihn nur an deine Mitspieler. Wer ihn öffnet, gibt nur noch einen Namen ein.'
-    : 'Ohne Passwort im Link: Sag deinen Mitspielern das Passwort separat.';
+    ? 'Enthält das Passwort, nur an Mitspieler schicken.'
+    : 'Ohne Passwort: Sag es deinen Mitspielern separat.';
 }
-async function copyInvite() {
-  const link = inviteLink(), btn = $('btn-copy');
+async function copyInvite(e) {
+  const link = inviteLink(), btn = (e && e.currentTarget) || $('btn-copy'), label = btn.dataset.label || (btn.dataset.label = btn.textContent);
   let ok = false;
   try { await navigator.clipboard.writeText(link); ok = true; } catch (e) {
     const el = $('inv-link'); el.focus(); el.select();
     try { ok = document.execCommand('copy'); } catch (e2) {}
   }
   btn.textContent = ok ? 'Kopiert ✓' : 'Bitte markieren & kopieren';
-  clearTimeout(copyInvite.t); copyInvite.t = setTimeout(() => { btn.textContent = 'Kopieren'; }, 2000);
+  if (!ok) $('inv-link').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = label; }, 2000);
 }
 $('inv-pw').addEventListener('change', updateInvite);
 $('btn-copy').addEventListener('click', copyInvite);
+$('btn-copy-nav').addEventListener('click', copyInvite);
+
+// ---------- Menü oben in der Lobby: springt zur Lobby oder nach unten zur Rangliste ----------
+for (const b of document.querySelectorAll('.lobby-nav [data-go]')) {
+  b.addEventListener('click', () => {
+    const el = $(b.dataset.go), top = b.dataset.go === 'lobby-top' ? 0 : el.getBoundingClientRect().top + scrollY - $('screen-lobby').querySelector('.lobby-nav').offsetHeight - 8;
+    scrollTo({ top, behavior: 'smooth' });
+    markLobbyNav(b.dataset.go);
+    markLobbyNav.lock = Date.now() + 700;
+  });
+}
+function markLobbyNav(id) {
+  for (const b of document.querySelectorAll('.lobby-nav [data-go]')) b.classList.toggle('on', b.dataset.go === id);
+}
+addEventListener('scroll', () => {
+  if ($('screen-lobby').classList.contains('hidden') || Date.now() < (markLobbyNav.lock || 0)) return;
+  const r = $('lobby-rank').getBoundingClientRect();
+  markLobbyNav(r.top < innerHeight * 0.55 || innerHeight + scrollY >= document.documentElement.scrollHeight - 4 ? 'lobby-rank' : 'lobby-top');
+}, { passive: true });
 $('inv-link').addEventListener('focus', (e) => e.target.select());
 if (navigator.share) {
   $('btn-share').classList.remove('hidden');
@@ -1605,6 +1625,8 @@ function renderSettings(st, isHost) {
     $('w-' + t).textContent = st.megaW[t] ? `Gewicht ${st.megaW[t]} · ≈ ${share < 1 && share > 0 ? share.toFixed(1) : Math.round(share)} % der Power-ups` : 'aus';
   }
   renderMapPick(st, isHost);
+  // Kurzfassung in der eingeklappten Überschrift
+  if ($('mode-sum')) $('mode-sum').textContent = MODES[st.mode] + ' · ' + (st.size === 'auto' ? 'Feld automatisch' : SIZE_LABEL[st.size]) + ' · Karte ' + (st.map === 'zufall' ? 'Zufall' : MAPS[st.map].name);
   $('settings-note').textContent = isHost ? 'Nur du als Gastgeber kannst das ändern.' : 'Der Gastgeber legt die Einstellungen fest.';
 }
 function readSettings() {
@@ -1622,15 +1644,18 @@ function renderLobby(m) {
   // Mitspieler sehen den Raumnamen so, wie der Gastgeber ihn geschrieben hat
   if (m.roomName && slug(m.roomName) === S.room) { S.roomName = m.roomName; $('lobby-room').textContent = '„' + S.roomName + '“'; if ($('inv-link')) updateInvite(); }
   S.lastLobby = m;
+  // Helle Spielerzeilen: Farbe als Streifen links und als Punkt, Rollen als kleine Schildchen
   $('lobby-players').innerHTML = m.players.map((p) =>
-    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === 'host' ? ' <small>(Gastgeber)</small>' : ''}${p.id === S.myId ? ' <small>– du</small>' : ''}${p.afk ? ' <small class="afk-tag">💤 AFK</small>' : ''}${Voice.tag(p.id)}</li>`).join('');
+    `<li class="${p.id === S.myId ? 'me' : ''}${p.afk ? ' afk' : ''}" style="--pc:${p.color}"><span class="dot" style="background:${p.color}"></span><span class="pname">${esc(p.name)}</span>${Voice.tag(p.id)}` +
+    `${p.id === S.myId ? ' <small class="ptag du">du</small>' : ''}${p.id === 'host' ? ' <small class="ptag host">👑 Gastgeber</small>' : ''}${p.afk ? ' <small class="ptag afk-tag">💤 AFK</small>' : ''}</li>`).join('');
+  $('lobby-count').textContent = m.players.length + ' / ' + MAX_PLAYERS;
   S.lobbyPlayers = m.players.length;
   if (me) showAfk(!!me.afk);
   const isHost = S.role === 'host';
   $('btn-start').classList.toggle('hidden', !isHost);
   renderSettings(m.settings, isHost);
   $('lobby-hint').textContent = isHost
-    ? (m.players.length < 2 ? 'Warte auf Mitspieler. Schick ihnen den Einladungslink oben. (Allein starten geht zum Ausprobieren.)' : m.players.length + ' von höchstens ' + MAX_PLAYERS + ' Spielern sind da. Wer später kommt, steigt zur nächsten Runde ein.')
+    ? (m.players.length < 2 ? 'Warte auf Mitspieler. Den Einladungslink kopierst du oben mit 🔗 Einladen. (Allein starten geht zum Ausprobieren.)' : m.players.length + ' von höchstens ' + MAX_PLAYERS + ' Spielern sind da. Wer später kommt, steigt zur nächsten Runde ein.')
     : 'Warte, bis der Gastgeber das Spiel startet …';
 }
 
@@ -2489,6 +2514,8 @@ const HELP = [
   ['#btn-start', 'Startet das Spiel für alle im Raum. Das kann nur der Gastgeber.'],
   ['#btn-host', 'Erstellt einen neuen Raum mit Name und Passwort. Dein Browser ist dann der Gastgeber, auf dem das Spiel läuft.'],
   ['#btn-join', 'Tritt einem bestehenden Raum bei. Raumname und Passwort bekommst du vom Gastgeber.'],
+  ['#btn-copy-nav', 'Kopiert den Einladungslink für diesen Raum. Den ganzen Link und „mit Passwort“ findest du ganz unten.'],
+  ['.lobby-nav [data-go]', 'Springt zur Lobby oben oder zur Rangliste unten.'],
   ['#btn-copy', 'Kopiert den Einladungslink. Wer ihn öffnet, muss nur noch einen Namen eingeben.'],
   ['#btn-share', 'Teilt den Einladungslink über die Teilen-Funktion deines Handys.'],
   ['.mode-pick label', '„Klassisch“ nutzt feste Regeln. Bei „Individuell“ stellt der Gastgeber Items, Feld und Modus selbst ein.'],
