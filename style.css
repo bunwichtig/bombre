@@ -498,3 +498,40 @@ header { position: relative; }
   body.ingame header .jazz-btn { position: static; flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: .95rem; }
   body.ingame header .jazz-btn .lbl { display: none; }
 }
+
+/* Sprachchat-Knopf oben rechts, Fenster mit den Teilnehmern */
+.voice-btn { position: absolute; top: 0; right: 0; min-width: 0; padding: 6px 12px; font-size: .9rem; border-radius: 999px; }
+.voice-btn.hidden { display: none; }
+.voice-btn.on { background: #1f3a25; border-color: #7ee06a; color: #dff7d8; }
+.voice-btn.talk { background: #7ee06a; color: #10131c; box-shadow: 0 0 0 3px rgba(126, 224, 106, .35); }
+.voice-btn.busy { opacity: .7; }
+.voice-btn.blink { animation: voice-blink .7s ease-in-out infinite; }
+@keyframes voice-blink { 50% { background: var(--accent); border-color: var(--accent); color: #10131c; box-shadow: 0 0 0 5px rgba(255, 138, 61, .35); } }
+@media (prefers-reduced-motion: reduce) { .voice-btn.blink { animation-duration: 1.4s; } }
+@media (max-width: 520px) { .voice-btn .lbl { display: none; } .voice-btn { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; font-size: 1.1rem; } .voice-btn.hidden { display: none; } }
+@media (max-width: 860px) {
+  body.ingame header .voice-btn { position: static; flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: .95rem; }
+  body.ingame header .voice-btn.hidden { display: none; }
+  body.ingame header .voice-btn .lbl { display: none; }
+}
+.voice-audio { display: none; }
+.vtag { font-size: .85em; }
+.vtag.spk { display: inline-block; animation: vtag-spk .5s ease-in-out infinite alternate; }
+@keyframes vtag-spk { to { transform: scale(1.25); } }
+.voice-panel { position: fixed; top: 64px; right: 12px; z-index: 40; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 80px); overflow: auto; margin: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.voice-panel.hidden { display: none; }
+.voice-panel #vp-toggle { width: 100%; margin-top: 10px; }
+.vp-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.vp-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vp-list li.off { opacity: .6; }
+.vp-list li small { color: var(--muted); }
+.vp-act { margin-left: auto; display: flex; gap: 6px; }
+.vp-act button { min-width: 0; padding: 4px 10px; font-size: .85rem; }
+.vp-act .vmute.on { border-color: #ff5c8a; color: #ffb3c6; }
+.vp-meter { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin: 6px 0 4px; }
+.vp-meter.hidden { display: none; }
+.vp-meter i { display: block; height: 100%; width: calc(var(--lv, 0) * 100%); background: var(--muted); transition: width .05s linear; }
+.vp-meter.talk i { background: #7ee06a; }
+.voice-panel .gs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.voice-panel .gs-x { flex: none; min-width: 0 !important; width: 32px !important; height: 32px; padding: 0; border-radius: 50%; }
+.voice-panel #vp-state { margin: 0 0 6px; }
